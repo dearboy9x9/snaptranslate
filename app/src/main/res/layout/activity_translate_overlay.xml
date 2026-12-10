@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/overlayRoot"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@android:color/black">
+
+    <!-- Custom Canvas View drawing full-screen screenshot and translated text blocks -->
+    <com.kien.snaptranslate.ui.TranslatedImageView
+        android:id="@+id/translatedImageView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <!-- Compact floating toolbar at top-right corner -->
+    <LinearLayout
+        android:id="@+id/floatingToolbar"
+        android:layout_width="wrap_content"
+        android:layout_height="40dp"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="12dp"
+        android:layout_marginEnd="12dp"
+        android:background="@drawable/bg_floating_toolbar"
+        android:elevation="6dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="6dp">
+
+        <ProgressBar
+            android:id="@+id/progressTranslating"
+            style="?android:attr/progressBarStyleSmall"
+            android:layout_width="18dp"
+            android:layout_height="18dp"
+            android:layout_marginStart="4dp"
+            android:layout_marginEnd="6dp"
+            android:indeterminate="true"
+            android:indeterminateTint="#FFFFFF"
+            android:visibility="visible" />
+
+        <TextView
+            android:id="@+id/btnSwitchLang"
+            android:layout_width="38dp"
+            android:layout_height="28dp"
+            android:background="@drawable/bg_toolbar_button"
+            android:clickable="true"
+            android:contentDescription="@string/cd_toggle_language"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="@string/lang_code_vi"
+            android:textColor="#FFFFFF"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <ImageButton
+            android:id="@+id/btnPeekOriginal"
+            android:layout_width="34dp"
+            android:layout_height="28dp"
+            android:layout_marginStart="6dp"
+            android:background="@drawable/bg_toolbar_button"
+            android:contentDescription="@string/cd_peek_original"
+            android:padding="4dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_eye" />
+    </LinearLayout>
+
+    <!-- Subtle bottom status toast pill when needed (e.g. no Chinese text or missing models) -->
+    <TextView
+        android:id="@+id/tvOverlayStatus"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginHorizontal="24dp"
+        android:layout_marginBottom="36dp"
+        android:background="@drawable/bg_floating_toolbar"
+        android:elevation="6dp"
+        android:paddingHorizontal="16dp"
+        android:paddingVertical="8dp"
+        android:textColor="#FFFFFF"
+        android:textSize="13sp"
+        android:visibility="gone" />
+
+</FrameLayout>

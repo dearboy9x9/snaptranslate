@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Dịch Nhanh</string>
+    <string name="app_subtitle">Dịch màn hình tiếng Trung sang Việt / Anh · 100% Offline</string>
+
+    <string name="tile_label">Dịch Nhanh</string>
+    <string name="tile_subtitle_vi">Trung → Việt</string>
+    <string name="tile_subtitle_en">Trung → Anh</string>
+    <string name="tile_subtitle_disabled">Chưa bật Trợ năng</string>
+
+    <string name="accessibility_service_label">Dịch Nhanh (Chụp màn hình dịch)</string>
+    <string name="accessibility_service_summary">Chụp màn hình trực tiếp vào RAM để dịch chữ Trung offline</string>
+    <string name="accessibility_service_description">Dịch Nhanh chỉ dùng quyền Trợ năng để chụp màn hình trực tiếp vào RAM khi bạn bấm nút trên Control Center. Ảnh tuyệt đối không được lưu vào bộ nhớ hay gửi ra ngoài, và bị xóa ngay khi vuốt Back.</string>
+
+    <!-- MainActivity -->
+    <string name="section_accessibility_title">1. Quyền Trợ năng</string>
+    <string name="section_accessibility_desc">Cần bật để chụp màn hình trực tiếp vào RAM mà không lưu tệp ảnh.</string>
+    <string name="status_enabled">Đã bật</string>
+    <string name="status_disabled">Chưa bật</string>
+    <string name="btn_open_accessibility">Mở cài đặt Trợ năng</string>
+
+    <string name="section_models_title">2. Gói ngôn ngữ Offline</string>
+    <string name="section_models_desc">Tải sẵn 1 lần qua Wi-Fi để dịch tức thì không cần mạng.</string>
+    <string name="model_chinese">Tiếng Trung (ZH)</string>
+    <string name="model_vietnamese">Tiếng Việt (VI)</string>
+    <string name="model_english">Tiếng Anh (EN)</string>
+    <string name="model_status_ready">Đã tải</string>
+    <string name="model_status_missing">Chưa tải</string>
+    <string name="model_status_checking">Đang kiểm tra…</string>
+    <string name="btn_download_models">Tải gói ngôn ngữ Offline</string>
+    <string name="btn_models_ready">Tất cả gói ngôn ngữ đã sẵn sàng</string>
+    <string name="downloading_model_fmt">Đang tải %1$s (%2$d/%3$d)…</string>
+    <string name="download_complete">Đã tải xong toàn bộ gói ngôn ngữ Offline!</string>
+    <string name="download_wifi_required">Vui lòng kết nối Wi-Fi để tải gói ngôn ngữ Offline.</string>
+    <string name="download_failed_fmt">Tải thất bại: %1$s</string>
+
+    <string name="section_default_lang_title">3. Ngôn ngữ dịch mặc định</string>
+    <string name="lang_zh_to_vi">Trung → Việt</string>
+    <string name="lang_zh_to_en">Trung → Anh</string>
+
+    <string name="section_guide_title">Cách thêm nút vào Control Center</string>
+    <string name="guide_step_1">1. Vuốt từ trên xuống để mở Control Center (Cài đặt nhanh).</string>
+    <string name="guide_step_2">2. Chạm biểu tượng Chỉnh sửa (hình bút chì) ở góc bảng điều khiển.</string>
+    <string name="guide_step_3">3. Kéo nút \"Dịch Nhanh\" lên khu vực hiển thị rồi bấm Xong.</string>
+
+    <!-- Overlay & Runtime messages -->
+    <string name="lang_code_vi">VI</string>
+    <string name="lang_code_en">EN</string>
+    <string name="cd_toggle_language">Chuyển đổi ngôn ngữ dịch Việt / Anh</string>
+    <string name="cd_peek_original">Nhấn giữ để xem ảnh gốc tiếng Trung</string>
+    <string name="msg_enable_accessibility_first">Vui lòng bật quyền Trợ năng cho Dịch Nhanh trước.</string>
+    <string name="msg_screenshot_failed">Không thể chụp màn hình (ứng dụng có thể đang bảo mật hiển thị).</string>
+    <string name="msg_screenshot_throttled">Thao tác quá nhanh, vui lòng thử lại sau 1 giây.</string>
+    <string name="msg_models_not_downloaded">Chưa tải gói ngôn ngữ Offline. Hãy mở Dịch Nhanh để tải trước.</string>
+    <string name="msg_no_chinese_found">Không tìm thấy chữ tiếng Trung trên màn hình</string>
+    <string name="msg_translating">Đang dịch…</string>
+    <string name="msg_translate_error">Lỗi dịch offline. Kiểm tra lại gói ngôn ngữ.</string>
+</resources>
