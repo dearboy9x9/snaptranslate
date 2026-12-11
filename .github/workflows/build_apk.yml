@@ -1,8 +1,13 @@
 name: Build Debug APK
 
+permissions:
+  contents: write
+
 on:
   push:
     branches: [ main, master ]
+    tags:
+      - 'v*'
   pull_request:
     branches: [ main, master ]
   workflow_dispatch:
@@ -34,3 +39,35 @@ jobs:
           name: DichNhanh-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+      - name: Prepare release APK
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: cp app/build/outputs/apk/debug/app-debug.apk "DichNhanh-${GITHUB_REF_NAME}.apk"
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "Dịch Nhanh ${{ github.ref_name }} — Dịch màn hình Taobao, Pinduoduo, 1688, Xianyu"
+          files: "DichNhanh-${{ github.ref_name }}.apk"
+          body: |
+            ## 🀄 Dịch Nhanh ${{ github.ref_name }}
+
+            Ứng dụng Android dịch màn hình **Trung → Việt / Trung → Anh** siêu tốc khi săn đồ trên **Taobao, Pinduoduo, 1688, Xianyu** (tối ưu cho Android 14–17).
+
+            ### ✨ Tính năng nổi bật
+            - **Chụp màn hình bằng MediaProjection API (Không cần Trợ năng):** Chụp đúng 1 khung hình vào RAM rồi tự ngắt ngay lập tức — an toàn 100% với App Ngân hàng, Ví điện tử, VNeID và không tốn pin nền.
+            - **Chụp thẳng vào RAM — Không lưu ảnh rác:** Tuyệt đối không ghi ảnh vào bộ nhớ máy hay MediaStore; vuốt Back tự động giải phóng RAM (`bitmap.recycle()`) và đóng không hiệu ứng.
+            - **Động cơ dịch Lai (Hybrid):**
+              - **ML Kit Chinese OCR** chạy 100% offline trên máy (không bao giờ tải ảnh lên mạng).
+              - Dịch ngữ cảnh bằng **Gemini AI** (`gemini-3.5-flash-lite`, dự phòng `gemini-3.5-flash`) kèm bộ từ điển chuyên ngành **Sàn TMĐT Trung Quốc, Cầu lông, Điện thoại/Công nghệ, Thời trang/Thể thao, Giày dép, Linh kiện PC/Laptop**.
+              - **Auto-Fallback sang ML Kit Offline** kèm thông báo rõ mã lỗi khi mất mạng/hết lượt + nút **`Test Key`** kiểm tra kết nối ngay trong app.
+            - **Tự động quy đổi giá Tệ (`¥`, `￥`, `元`) → VNĐ:** Mặc định `1 CNY = 4.000 VNĐ` (tùy chỉnh & bật/tắt được), hoạt động ở cả chế độ AI lẫn Offline (ví dụ `¥199 (~796k)`).
+            - **Màn hình dịch Edge-to-Edge gọn nhẹ:** Nút đổi nhanh **`VI / EN`** dịch lại ngay trên ảnh trong RAM và **nút hình con mắt** nhấn giữ để soi ảnh gốc tiếng Trung.
+
+            ### 📲 Hướng dẫn cài đặt nhanh (5 bước)
+            1. Tải tệp **`DichNhanh-${{ github.ref_name }}.apk`** bên dưới về điện thoại Android (Android 11 trở lên).
+            2. Mở tệp APK để cài đặt (cho phép cài từ nguồn không xác định nếu được hỏi).
+            3. Mở app **Dịch Nhanh**, nhập **Gemini API Key** → bấm **Lưu Key** → bấm **Test Key**, sau đó bấm **Tải gói ngôn ngữ Offline** (qua Wi-Fi) để dự phòng khi mất mạng.
+            4. Kéo thanh **Control Center** xuống → bấm **Chỉnh sửa (bút chì)** → kéo nút **Dịch Nhanh** lên khu vực hiển thị.
+            5. Khi lướt Taobao / Pinduoduo / 1688 / Xianyu, kéo Control Center xuống → bấm **Dịch Nhanh** → chọn **Bắt đầu** để dịch; vuốt **Back** để quay về ngay lập tức.
