@@ -21,17 +21,19 @@ import com.google.mlkit.nl.translate.TranslateLanguage
 import com.kien.snaptranslate.data.ScreenshotHolder
 import com.kien.snaptranslate.data.TranslatePrefs
 import com.kien.snaptranslate.databinding.ActivityTranslateOverlayBinding
-import com.kien.snaptranslate.ml.ModelManagerHelper
+import com.kien.snaptranslate.ml.HybridTranslationOutcome
 import com.kien.snaptranslate.ml.OcrBlock
 import com.kien.snaptranslate.ml.ScreenTranslatorEngine
-import com.kien.snaptranslate.ml.TranslatedBlock
+import com.kien.snaptranslate.ml.TranslationEngineMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
  * Edge-to-Edge fullscreen overlay displaying the RAM screenshot and Google Translate-style
- * offline translations. Swiping Back recycles the Bitmap and exits with zero transition animation.
+ * translations (Hybrid Gemini AI + Auto-Fallback Offline).
+ * Swiping Back recycles the Bitmap and exits with zero transition animation.
  */
 class TranslateOverlayActivity : AppCompatActivity() {
 
@@ -40,8 +42,9 @@ class TranslateOverlayActivity : AppCompatActivity() {
 
     private var currentTargetLanguage: String = TranslateLanguage.VIETNAMESE
     private var cachedOcrBlocks: List<OcrBlock>? = null
-    private val translationCache = mutableMapOf<String, List<TranslatedBlock>>()
+    private val translationCache = mutableMapOf<String, HybridTranslationOutcome>()
     private var translateJob: Job? = null
+    private var statusHideJob: Job? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -196,12 +199,7 @@ class TranslateOverlayActivity : AppCompatActivity() {
         // Instant switch if this language was already translated for the current screenshot
         translationCache[targetLang]?.let { cached ->
             binding.progressTranslating.visibility = View.GONE
-            binding.translatedImageView.setTranslatedBlocks(cached)
-            if (cached.isEmpty()) {
-                showStatusMessage(getString(R.string.msg_no_chinese_found))
-            } else {
-                hideStatusMessage()
-            }
+            applyTranslationOutcome(cached)
             return
         }
 
@@ -211,54 +209,88 @@ class TranslateOverlayActivity : AppCompatActivity() {
             hideStatusMessage()
 
             try {
-                // 1. Run Chinese OCR once and cache blocks for instant VI <-> EN switching
+                // 1. Run Chinese OCR offline once and cache blocks for instant VI <-> EN switching
                 val ocrBlocks = cachedOcrBlocks ?: translatorEngine.recognizeChineseBlocks(bitmap).also {
                     cachedOcrBlocks = it
                 }
 
                 if (ocrBlocks.isEmpty()) {
-                    translationCache[targetLang] = emptyList()
+                    val emptyOutcome = HybridTranslationOutcome(
+                        blocks = emptyList(),
+                        mode = TranslationEngineMode.OFFLINE_MLKIT
+                    )
+                    translationCache[targetLang] = emptyOutcome
                     binding.translatedImageView.setTranslatedBlocks(emptyList())
-                    showStatusMessage(getString(R.string.msg_no_chinese_found))
+                    showStatusMessage(getString(R.string.msg_no_chinese_found), autoHideMs = 0L)
                     return@launch
                 }
 
-                // 2. Verify required offline translation models are downloaded (100% offline)
-                if (!ModelManagerHelper.isPairDownloaded(targetLang)) {
-                    binding.translatedImageView.setTranslatedBlocks(emptyList())
-                    showStatusMessage(getString(R.string.msg_models_not_downloaded))
-                    return@launch
-                }
-
-                // 3. Translate all blocks offline and sample background/contrast colors
-                val translatedBlocks = translatorEngine.translateBlocks(
+                // 2. Run Hybrid engine (Gemini 2.5 Flash-Lite with 5s timeout -> auto-fallback ML Kit Offline)
+                val outcome = translatorEngine.translateHybrid(
+                    context = applicationContext,
                     bitmap = bitmap,
                     ocrBlocks = ocrBlocks,
                     targetLanguage = targetLang
                 )
-                translationCache[targetLang] = translatedBlocks
-                binding.translatedImageView.setTranslatedBlocks(translatedBlocks)
+
+                if (!outcome.missingOfflineModels) {
+                    translationCache[targetLang] = outcome
+                }
+                applyTranslationOutcome(outcome)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                showStatusMessage(getString(R.string.msg_translate_error))
+                showStatusMessage(getString(R.string.msg_translate_error), autoHideMs = 0L)
             } finally {
                 binding.progressTranslating.visibility = View.GONE
             }
         }
     }
 
-    private fun showStatusMessage(message: String) {
+    private fun applyTranslationOutcome(outcome: HybridTranslationOutcome) {
+        if (outcome.missingOfflineModels) {
+            binding.translatedImageView.setTranslatedBlocks(emptyList())
+            showStatusMessage(getString(R.string.msg_models_not_downloaded), autoHideMs = 0L)
+            return
+        }
+
+        binding.translatedImageView.setTranslatedBlocks(outcome.blocks)
+        when {
+            outcome.blocks.isEmpty() -> {
+                showStatusMessage(getString(R.string.msg_no_chinese_found), autoHideMs = 0L)
+            }
+            outcome.mode == TranslationEngineMode.OFFLINE_MLKIT -> {
+                showStatusMessage(
+                    getString(R.string.msg_using_offline_mode),
+                    autoHideMs = OFFLINE_BADGE_AUTO_HIDE_MS
+                )
+            }
+            else -> {
+                hideStatusMessage()
+            }
+        }
+    }
+
+    private fun showStatusMessage(message: String, autoHideMs: Long) {
+        statusHideJob?.cancel()
         binding.tvOverlayStatus.text = message
         binding.tvOverlayStatus.visibility = View.VISIBLE
+        if (autoHideMs > 0L) {
+            statusHideJob = lifecycleScope.launch {
+                delay(autoHideMs)
+                binding.tvOverlayStatus.visibility = View.GONE
+            }
+        }
     }
 
     private fun hideStatusMessage() {
+        statusHideJob?.cancel()
         binding.tvOverlayStatus.visibility = View.GONE
     }
 
     private fun closeAndCleanup() {
         translateJob?.cancel()
+        statusHideJob?.cancel()
         // Detach bitmap from View before recycling to guarantee zero Canvas draw crashes
         if (::binding.isInitialized) {
             binding.translatedImageView.clear()
@@ -273,6 +305,7 @@ class TranslateOverlayActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         translateJob?.cancel()
+        statusHideJob?.cancel()
         if (::binding.isInitialized) {
             binding.translatedImageView.clear()
         }
@@ -283,4 +316,8 @@ class TranslateOverlayActivity : AppCompatActivity() {
 
     private fun dpToPx(dp: Int): Int =
         (dp * resources.displayMetrics.density).toInt()
+
+    companion object {
+        private const val OFFLINE_BADGE_AUTO_HIDE_MS = 2500L
+    }
 }

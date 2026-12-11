@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Dịch Nhanh</string>
-    <string name="app_subtitle">Dịch màn hình tiếng Trung sang Việt / Anh · 100% Offline</string>
+    <string name="app_subtitle">Dịch màn hình Trung → Việt / Anh · AI Lai + Offline</string>
 
     <string name="tile_label">Dịch Nhanh</string>
     <string name="tile_subtitle_vi">Trung → Việt</string>
@@ -9,18 +9,36 @@
     <string name="tile_subtitle_disabled">Chưa bật Trợ năng</string>
 
     <string name="accessibility_service_label">Dịch Nhanh (Chụp màn hình dịch)</string>
-    <string name="accessibility_service_summary">Chụp màn hình trực tiếp vào RAM để dịch chữ Trung offline</string>
+    <string name="accessibility_service_summary">Chụp màn hình trực tiếp vào RAM để dịch chữ Trung</string>
     <string name="accessibility_service_description">Dịch Nhanh chỉ dùng quyền Trợ năng để chụp màn hình trực tiếp vào RAM khi bạn bấm nút trên Control Center. Ảnh tuyệt đối không được lưu vào bộ nhớ hay gửi ra ngoài, và bị xóa ngay khi vuốt Back.</string>
 
-    <!-- MainActivity -->
+    <!-- MainActivity: Section 1 - Accessibility -->
     <string name="section_accessibility_title">1. Quyền Trợ năng</string>
     <string name="section_accessibility_desc">Cần bật để chụp màn hình trực tiếp vào RAM mà không lưu tệp ảnh.</string>
     <string name="status_enabled">Đã bật</string>
     <string name="status_disabled">Chưa bật</string>
     <string name="btn_open_accessibility">Mở cài đặt Trợ năng</string>
 
-    <string name="section_models_title">2. Gói ngôn ngữ Offline</string>
-    <string name="section_models_desc">Tải sẵn 1 lần qua Wi-Fi để dịch tức thì không cần mạng.</string>
+    <!-- MainActivity: Section 2 - Hybrid Gemini AI -->
+    <string name="section_ai_title">2. Chế độ dịch AI (Gemini)</string>
+    <string name="section_ai_desc">OCR chạy 100% offline trên máy, chỉ gửi văn bản cho Gemini hiểu ngữ cảnh TMĐT và tự lùi về Offline nếu mất mạng hoặc quá 5 giây.</string>
+    <string name="switch_gemini_ai">Dịch AI Thông minh (Gemini)</string>
+    <string name="hint_gemini_api_key">Gemini API Key</string>
+    <string name="btn_save_key">Lưu Key</string>
+    <string name="status_key_saved">Đã lưu Key</string>
+    <string name="status_key_empty">Chưa có Key</string>
+    <string name="msg_api_key_saved">Đã lưu Gemini API Key.</string>
+    <string name="msg_api_key_cleared">Đã xóa API Key (sẽ tự dùng dịch Offline).</string>
+
+    <!-- MainActivity: Section 3 - CNY to VND Conversion -->
+    <string name="section_price_title">3. Quy đổi giá Tệ (¥) → VNĐ</string>
+    <string name="switch_price_conversion">Tự động ghi chú giá VNĐ cạnh giá Tệ</string>
+    <string name="hint_cny_rate">Tỷ giá (1 CNY = ? VNĐ)</string>
+    <string name="price_preview_fmt">Ví dụ: ¥199 (~%1$s) · ¥1200 (~%2$s)</string>
+
+    <!-- MainActivity: Section 4 - Offline Language Packs -->
+    <string name="section_models_title">4. Gói ngôn ngữ Offline (Dự phòng)</string>
+    <string name="section_models_desc">Tải sẵn 1 lần qua Wi-Fi để dịch tức thì khi mất mạng hoặc tắt AI.</string>
     <string name="model_chinese">Tiếng Trung (ZH)</string>
     <string name="model_vietnamese">Tiếng Việt (VI)</string>
     <string name="model_english">Tiếng Anh (EN)</string>
@@ -34,10 +52,12 @@
     <string name="download_wifi_required">Vui lòng kết nối Wi-Fi để tải gói ngôn ngữ Offline.</string>
     <string name="download_failed_fmt">Tải thất bại: %1$s</string>
 
-    <string name="section_default_lang_title">3. Ngôn ngữ dịch mặc định</string>
+    <!-- MainActivity: Section 5 - Default Language -->
+    <string name="section_default_lang_title">5. Ngôn ngữ dịch mặc định</string>
     <string name="lang_zh_to_vi">Trung → Việt</string>
     <string name="lang_zh_to_en">Trung → Anh</string>
 
+    <!-- MainActivity: Guide -->
     <string name="section_guide_title">Cách thêm nút vào Control Center</string>
     <string name="guide_step_1">1. Vuốt từ trên xuống để mở Control Center (Cài đặt nhanh).</string>
     <string name="guide_step_2">2. Chạm biểu tượng Chỉnh sửa (hình bút chì) ở góc bảng điều khiển.</string>
@@ -53,6 +73,7 @@
     <string name="msg_screenshot_throttled">Thao tác quá nhanh, vui lòng thử lại sau 1 giây.</string>
     <string name="msg_models_not_downloaded">Chưa tải gói ngôn ngữ Offline. Hãy mở Dịch Nhanh để tải trước.</string>
     <string name="msg_no_chinese_found">Không tìm thấy chữ tiếng Trung trên màn hình</string>
+    <string name="msg_using_offline_mode">Đang dùng dịch Offline</string>
     <string name="msg_translating">Đang dịch…</string>
-    <string name="msg_translate_error">Lỗi dịch offline. Kiểm tra lại gói ngôn ngữ.</string>
+    <string name="msg_translate_error">Lỗi dịch. Vui lòng kiểm tra mạng hoặc gói ngôn ngữ Offline.</string>
 </resources>

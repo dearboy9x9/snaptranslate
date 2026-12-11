@@ -1,8 +1,11 @@
 package com.kien.snaptranslate.ml
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import androidx.core.graphics.ColorUtils
 import com.google.mlkit.nl.translate.TranslateLanguage
 import com.google.mlkit.nl.translate.Translation
@@ -12,6 +15,8 @@ import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.TextRecognizer
 import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
+import com.kien.snaptranslate.data.TranslatePrefs
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -32,8 +37,23 @@ data class TranslatedBlock(
     val textColor: Int
 )
 
+enum class TranslationEngineMode {
+    GEMINI_AI,
+    OFFLINE_MLKIT
+}
+
+data class HybridTranslationOutcome(
+    val blocks: List<TranslatedBlock>,
+    val mode: TranslationEngineMode,
+    val missingOfflineModels: Boolean = false
+)
+
 /**
- * 100% offline OCR (Chinese) + Translation (ZH -> VI / EN) engine.
+ * Hybrid translation engine:
+ * - Always runs ML Kit Chinese OCR 100% offline on device (never uploads images).
+ * - Uses Gemini 2.5 Flash-Lite JSON batch translation when enabled + API Key + network available (5s timeout).
+ * - Automatically falls back to offline ML Kit Translate on timeout, error, offline state, or disabled AI mode.
+ * - Supports CNY (¥/￥/元) -> VNĐ price conversion in both Gemini AI and Offline modes.
  */
 class ScreenTranslatorEngine {
 
@@ -41,6 +61,7 @@ class ScreenTranslatorEngine {
         ChineseTextRecognizerOptions.Builder().build()
     )
 
+    private val geminiClient = GeminiTranslatorClient()
     private val translators = mutableMapOf<String, Translator>()
 
     private fun getOrCreateTranslator(targetLanguage: String): Translator {
@@ -56,7 +77,8 @@ class ScreenTranslatorEngine {
     }
 
     /**
-     * Runs ML Kit Chinese OCR on the provided software Bitmap and returns blocks containing Chinese text.
+     * Runs ML Kit Chinese OCR offline on the software Bitmap and returns blocks containing
+     * Chinese characters or CNY price tags (e.g. ¥199).
      */
     suspend fun recognizeChineseBlocks(bitmap: Bitmap): List<OcrBlock> = withContext(Dispatchers.Default) {
         if (bitmap.isRecycled) return@withContext emptyList()
@@ -67,7 +89,9 @@ class ScreenTranslatorEngine {
         for (block in result.textBlocks) {
             val box = block.boundingBox ?: continue
             val normalized = normalizeChineseText(block.text)
-            if (normalized.isNotBlank() && containsChinese(normalized)) {
+            if (normalized.isNotBlank() &&
+                (containsChinese(normalized) || PriceConverter.containsCnyPrice(normalized))
+            ) {
                 blocks.add(OcrBlock(Rect(box), normalized))
             }
         }
@@ -75,13 +99,89 @@ class ScreenTranslatorEngine {
     }
 
     /**
-     * Translates previously recognized OCR blocks offline and computes background/foreground colors
-     * from the 4 corners around each boundingBox on the source Bitmap.
+     * Hybrid translation entrypoint: attempts Gemini AI batch translation first (when configured),
+     * then automatically falls back to ML Kit Offline Translate on any failure/timeout.
      */
-    suspend fun translateBlocks(
+    suspend fun translateHybrid(
+        context: Context,
         bitmap: Bitmap,
         ocrBlocks: List<OcrBlock>,
         targetLanguage: String
+    ): HybridTranslationOutcome = withContext(Dispatchers.Default) {
+        if (bitmap.isRecycled || ocrBlocks.isEmpty()) {
+            return@withContext HybridTranslationOutcome(
+                blocks = emptyList(),
+                mode = TranslationEngineMode.OFFLINE_MLKIT
+            )
+        }
+
+        val geminiEnabled = TranslatePrefs.isGeminiEnabled(context)
+        val apiKey = TranslatePrefs.getGeminiApiKey(context)
+        val convertPrices = TranslatePrefs.isPriceConversionEnabled(context) &&
+            targetLanguage == TranslateLanguage.VIETNAMESE
+        val cnyRate = TranslatePrefs.getCnyToVndRate(context)
+
+        // 1. Try Gemini AI if user enabled AI mode, provided API key, and device has network
+        if (geminiEnabled && apiKey.isNotBlank() && hasInternetConnection(context)) {
+            try {
+                val translatedMap = geminiClient.translateBatch(
+                    apiKey = apiKey,
+                    ocrBlocks = ocrBlocks,
+                    targetLanguage = targetLanguage,
+                    convertPricesToVnd = convertPrices,
+                    cnyToVndRate = cnyRate
+                )
+                val renderedBlocks = ocrBlocks.mapIndexed { index, block ->
+                    val aiText = translatedMap[index]?.takeIf { it.isNotBlank() } ?: block.text
+                    val finalText = if (convertPrices) {
+                        PriceConverter.annotateVndPrices(aiText, cnyRate)
+                    } else {
+                        aiText
+                    }
+                    buildTranslatedBlock(bitmap, block, finalText)
+                }
+                return@withContext HybridTranslationOutcome(
+                    blocks = renderedBlocks,
+                    mode = TranslationEngineMode.GEMINI_AI
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Auto-fallback silently to Offline ML Kit below
+            }
+        }
+
+        // 2. Offline ML Kit Translate fallback
+        if (!ModelManagerHelper.isPairDownloaded(targetLanguage)) {
+            return@withContext HybridTranslationOutcome(
+                blocks = emptyList(),
+                mode = TranslationEngineMode.OFFLINE_MLKIT,
+                missingOfflineModels = true
+            )
+        }
+
+        val offlineBlocks = translateBlocksOffline(
+            bitmap = bitmap,
+            ocrBlocks = ocrBlocks,
+            targetLanguage = targetLanguage,
+            convertPricesToVnd = convertPrices,
+            cnyToVndRate = cnyRate
+        )
+        HybridTranslationOutcome(
+            blocks = offlineBlocks,
+            mode = TranslationEngineMode.OFFLINE_MLKIT
+        )
+    }
+
+    /**
+     * Translates OCR blocks using offline ML Kit Translate + optional Regex CNY->VNĐ annotation.
+     */
+    suspend fun translateBlocksOffline(
+        bitmap: Bitmap,
+        ocrBlocks: List<OcrBlock>,
+        targetLanguage: String,
+        convertPricesToVnd: Boolean = false,
+        cnyToVndRate: Int = TranslatePrefs.DEFAULT_CNY_TO_VND_RATE
     ): List<TranslatedBlock> = withContext(Dispatchers.Default) {
         if (bitmap.isRecycled || ocrBlocks.isEmpty()) return@withContext emptyList()
 
@@ -90,23 +190,50 @@ class ScreenTranslatorEngine {
         coroutineScope {
             ocrBlocks.map { block ->
                 async {
-                    val translated = try {
-                        translator.translate(block.text).await().trim()
-                    } catch (_: Exception) {
+                    val rawTranslated = if (containsChinese(block.text)) {
+                        try {
+                            translator.translate(block.text).await().trim()
+                        } catch (_: Exception) {
+                            block.text
+                        }
+                    } else {
                         block.text
                     }
-                    val bgColor = sampleCornerBackgroundColor(bitmap, block.boundingBox)
-                    val textColor = pickContrastingTextColor(bgColor)
-                    TranslatedBlock(
-                        boundingBox = block.boundingBox,
-                        originalText = block.text,
-                        translatedText = translated.ifBlank { block.text },
-                        backgroundColor = bgColor,
-                        textColor = textColor
-                    )
+                    val baseText = rawTranslated.ifBlank { block.text }
+                    val finalText = if (convertPricesToVnd) {
+                        PriceConverter.annotateVndPrices(baseText, cnyToVndRate)
+                    } else {
+                        baseText
+                    }
+                    buildTranslatedBlock(bitmap, block, finalText)
                 }
             }.awaitAll()
         }
+    }
+
+    private fun buildTranslatedBlock(
+        bitmap: Bitmap,
+        block: OcrBlock,
+        translatedText: String
+    ): TranslatedBlock {
+        val bgColor = sampleCornerBackgroundColor(bitmap, block.boundingBox)
+        val textColor = pickContrastingTextColor(bgColor)
+        return TranslatedBlock(
+            boundingBox = block.boundingBox,
+            originalText = block.text,
+            translatedText = translatedText,
+            backgroundColor = bgColor,
+            textColor = textColor
+        )
+    }
+
+    private fun hasInternetConnection(context: Context): Boolean {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return false
+        val network = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(network) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
     }
 
     fun close() {
@@ -143,7 +270,7 @@ class ScreenTranslatorEngine {
         }
 
         /**
-         * Collapses hard line wraps inside Chinese paragraphs so ML Kit Translate receives
+         * Collapses hard line wraps inside Chinese paragraphs so translation engines receive
          * fluent sentences instead of broken line fragments.
          */
         private fun normalizeChineseText(raw: String): String {

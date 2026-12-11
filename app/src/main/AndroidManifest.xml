@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Chỉ dùng để tải sẵn gói ngôn ngữ Offline 1 lần trong màn hình cài đặt -->
+    <!-- Dùng để gọi Gemini API (chế độ dịch Lai) và tải sẵn gói ngôn ngữ Offline -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 

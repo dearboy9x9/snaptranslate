@@ -14,19 +14,22 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
 import com.google.mlkit.nl.translate.TranslateLanguage
 import com.kien.snaptranslate.data.TranslatePrefs
 import com.kien.snaptranslate.databinding.ActivityMainBinding
 import com.kien.snaptranslate.ml.ModelManagerHelper
 import com.kien.snaptranslate.ml.OfflineModelStatus
+import com.kien.snaptranslate.ml.PriceConverter
 import com.kien.snaptranslate.service.TranslateAccessibilityService
 import com.kien.snaptranslate.service.TranslateTileService
 import kotlinx.coroutines.launch
 
 /**
- * Minimalist Vietnamese setup screen for permissions, offline language packs,
- * default translation direction, and Control Center Quick Settings Tile instructions.
+ * Minimalist Vietnamese setup screen for permissions, Hybrid Gemini AI mode & API Key,
+ * CNY-to-VND price conversion, offline fallback language packs, default language,
+ * and Control Center Quick Settings Tile instructions.
  */
 class MainActivity : AppCompatActivity() {
 
@@ -41,8 +44,8 @@ class MainActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         applyEdgeToEdgeInsets()
+        loadSavedSettings()
         setupListeners()
-        loadDefaultLanguageSelection()
     }
 
     override fun onResume() {
@@ -69,10 +72,67 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun loadSavedSettings() {
+        // Hybrid Gemini AI preferences
+        val geminiEnabled = TranslatePrefs.isGeminiEnabled(this)
+        val savedKey = TranslatePrefs.getGeminiApiKey(this)
+        binding.switchGeminiAi.isChecked = geminiEnabled
+        binding.etGeminiApiKey.setText(savedKey)
+        updateApiKeyBadge(savedKey.isNotEmpty())
+        updateGeminiInputEnabled(geminiEnabled)
+
+        // CNY -> VND price conversion preferences
+        val priceEnabled = TranslatePrefs.isPriceConversionEnabled(this)
+        val savedRate = TranslatePrefs.getCnyToVndRate(this)
+        binding.switchPriceConversion.isChecked = priceEnabled
+        binding.etCnyRate.setText(savedRate.toString())
+        updatePriceInputsEnabled(priceEnabled)
+        updatePricePreview(savedRate)
+
+        // Default target language
+        val savedLang = TranslatePrefs.getDefaultTargetLanguage(this)
+        val buttonId = if (savedLang == TranslateLanguage.ENGLISH) {
+            R.id.btnLangEn
+        } else {
+            R.id.btnLangVi
+        }
+        binding.toggleDefaultLang.check(buttonId)
+    }
+
     private fun setupListeners() {
         binding.btnOpenAccessibility.setOnClickListener {
-            val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-            startActivity(intent)
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        }
+
+        // Toggle Hybrid Gemini AI mode
+        binding.switchGeminiAi.setOnCheckedChangeListener { _, isChecked ->
+            TranslatePrefs.setGeminiEnabled(this, isChecked)
+            updateGeminiInputEnabled(isChecked)
+        }
+
+        // Save Gemini API Key
+        binding.btnSaveApiKey.setOnClickListener {
+            val key = binding.etGeminiApiKey.text?.toString()?.trim().orEmpty()
+            TranslatePrefs.setGeminiApiKey(this, key)
+            updateApiKeyBadge(key.isNotEmpty())
+            val msgRes = if (key.isNotEmpty()) R.string.msg_api_key_saved else R.string.msg_api_key_cleared
+            Toast.makeText(this, msgRes, Toast.LENGTH_SHORT).show()
+            binding.etGeminiApiKey.clearFocus()
+        }
+
+        // Toggle CNY -> VND price conversion
+        binding.switchPriceConversion.setOnCheckedChangeListener { _, isChecked ->
+            TranslatePrefs.setPriceConversionEnabled(this, isChecked)
+            updatePriceInputsEnabled(isChecked)
+        }
+
+        // Auto-save CNY -> VND exchange rate on valid edit
+        binding.etCnyRate.doAfterTextChanged { editable ->
+            val parsed = editable?.toString()?.trim()?.toIntOrNull()
+            if (parsed != null && parsed > 0) {
+                TranslatePrefs.setCnyToVndRate(this, parsed)
+                updatePricePreview(parsed)
+            }
         }
 
         binding.btnDownloadModels.setOnClickListener {
@@ -93,14 +153,29 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun loadDefaultLanguageSelection() {
-        val saved = TranslatePrefs.getDefaultTargetLanguage(this)
-        val buttonId = if (saved == TranslateLanguage.ENGLISH) {
-            R.id.btnLangEn
-        } else {
-            R.id.btnLangVi
-        }
-        binding.toggleDefaultLang.check(buttonId)
+    private fun updateGeminiInputEnabled(enabled: Boolean) {
+        binding.tilGeminiApiKey.isEnabled = enabled
+        binding.btnSaveApiKey.isEnabled = enabled
+    }
+
+    private fun updateApiKeyBadge(hasKey: Boolean) {
+        styleStatusBadge(
+            textView = binding.tvApiKeyStatus,
+            isReady = hasKey,
+            readyText = getString(R.string.status_key_saved),
+            pendingText = getString(R.string.status_key_empty)
+        )
+    }
+
+    private fun updatePriceInputsEnabled(enabled: Boolean) {
+        binding.tilCnyRate.isEnabled = enabled
+        binding.tvPricePreview.alpha = if (enabled) 1.0f else 0.45f
+    }
+
+    private fun updatePricePreview(rate: Int) {
+        val sample199 = PriceConverter.formatVndCompact(199.0 * rate)
+        val sample1200 = PriceConverter.formatVndCompact(1200.0 * rate)
+        binding.tvPricePreview.text = getString(R.string.price_preview_fmt, sample199, sample1200)
     }
 
     private fun refreshAccessibilityStatus() {

@@ -7,10 +7,18 @@ object TranslatePrefs {
 
     private const val PREFS_NAME = "snap_translate_prefs"
     private const val KEY_DEFAULT_TARGET_LANG = "default_target_lang"
+    private const val KEY_GEMINI_ENABLED = "gemini_enabled"
+    private const val KEY_GEMINI_API_KEY = "gemini_api_key"
+    private const val KEY_PRICE_CONVERSION_ENABLED = "price_conversion_enabled"
+    private const val KEY_CNY_TO_VND_RATE = "cny_to_vnd_rate"
+
+    const val DEFAULT_CNY_TO_VND_RATE = 4000
+
+    private fun prefs(context: Context) =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     fun getDefaultTargetLanguage(context: Context): String {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val saved = prefs.getString(KEY_DEFAULT_TARGET_LANG, TranslateLanguage.VIETNAMESE)
+        val saved = prefs(context).getString(KEY_DEFAULT_TARGET_LANG, TranslateLanguage.VIETNAMESE)
         return if (saved == TranslateLanguage.ENGLISH) {
             TranslateLanguage.ENGLISH
         } else {
@@ -24,9 +32,47 @@ object TranslatePrefs {
         } else {
             TranslateLanguage.VIETNAMESE
         }
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
+        prefs(context).edit()
             .putString(KEY_DEFAULT_TARGET_LANG, normalized)
+            .apply()
+    }
+
+    fun isGeminiEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_GEMINI_ENABLED, true)
+
+    fun setGeminiEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit()
+            .putBoolean(KEY_GEMINI_ENABLED, enabled)
+            .apply()
+    }
+
+    fun getGeminiApiKey(context: Context): String =
+        prefs(context).getString(KEY_GEMINI_API_KEY, "")?.trim().orEmpty()
+
+    fun setGeminiApiKey(context: Context, apiKey: String) {
+        prefs(context).edit()
+            .putString(KEY_GEMINI_API_KEY, apiKey.trim())
+            .apply()
+    }
+
+    fun isPriceConversionEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_PRICE_CONVERSION_ENABLED, true)
+
+    fun setPriceConversionEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit()
+            .putBoolean(KEY_PRICE_CONVERSION_ENABLED, enabled)
+            .apply()
+    }
+
+    fun getCnyToVndRate(context: Context): Int {
+        val saved = prefs(context).getInt(KEY_CNY_TO_VND_RATE, DEFAULT_CNY_TO_VND_RATE)
+        return if (saved > 0) saved else DEFAULT_CNY_TO_VND_RATE
+    }
+
+    fun setCnyToVndRate(context: Context, rate: Int) {
+        val validRate = if (rate > 0) rate else DEFAULT_CNY_TO_VND_RATE
+        prefs(context).edit()
+            .putInt(KEY_CNY_TO_VND_RATE, validRate)
             .apply()
     }
 }
