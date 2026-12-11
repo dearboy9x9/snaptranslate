@@ -39,7 +39,7 @@ data class GeminiBatchResult(
  * REST client for Gemini structured JSON batch translation.
  * - connectTimeout = 10s, readTimeout = 15s (handles dense Taobao screens smoothly)
  * - Auto-sanitizes API keys (.trim() + strips stray newlines/spaces)
- * - Automatically retries once with gemini-2.5-flash if gemini-2.5-flash-lite returns HTTP 404
+ * - Automatically retries once with gemini-3.5-flash if gemini-3.5-flash-lite returns HTTP 404
  * - Safely strips markdown fences and slices from first '[' to last ']' before JSON parsing
  */
 class GeminiTranslatorClient {
@@ -52,7 +52,7 @@ class GeminiTranslatorClient {
 
     /**
      * Translates all OCR blocks in a single lightweight JSON batch call.
-     * Automatically falls back from gemini-2.5-flash-lite to gemini-2.5-flash on HTTP 404.
+     * Automatically falls back from gemini-3.5-flash-lite to gemini-3.5-flash on HTTP 404.
      */
     suspend fun translateBatch(
         apiKey: String,
@@ -102,7 +102,7 @@ class GeminiTranslatorClient {
                 elapsedMs = System.currentTimeMillis() - startTime
             )
         } catch (primaryErr: GeminiApiException) {
-            // Auto-retry once with gemini-2.5-flash if primary model returns HTTP 404
+            // Auto-retry once with gemini-3.5-flash if primary model returns HTTP 404
             if (primaryErr.httpCode == 404) {
                 val map = executeModelCall(FALLBACK_MODEL, cleanKey, payloadString)
                 GeminiBatchResult(
@@ -323,7 +323,7 @@ class GeminiTranslatorClient {
                 "Thiếu content.parts (finishReason=${firstCandidate.optString("finishReason", "UNKNOWN")})"
             )
 
-        // Skip internal reasoning/thought parts (e.g., on gemini-2.5-flash)
+        // Skip internal reasoning/thought parts (e.g., on gemini-3.5-flash)
         val textBuilder = StringBuilder()
         for (i in 0 until parts.length()) {
             val part = parts.optJSONObject(i) ?: continue
@@ -439,8 +439,8 @@ class GeminiTranslatorClient {
     companion object {
         private const val BASE_ENDPOINT =
             "https://generativelanguage.googleapis.com/v1beta/models"
-        const val PRIMARY_MODEL = "gemini-2.5-flash-lite"
-        const val FALLBACK_MODEL = "gemini-2.5-flash"
+        const val PRIMARY_MODEL = "gemini-3.5-flash-lite"
+        const val FALLBACK_MODEL = "gemini-3.5-flash"
         const val TEST_SAMPLE_TEXT = "4U空拍 包邮 ¥199"
 
         private const val CONNECT_TIMEOUT_SECONDS = 10L

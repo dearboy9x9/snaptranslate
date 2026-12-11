@@ -56,7 +56,7 @@ data class HybridTranslationOutcome(
 /**
  * Hybrid translation engine:
  * - Always runs ML Kit Chinese OCR 100% offline on device (never uploads images).
- * - Uses Gemini 2.5 Flash-Lite (with automatic 404 fallback to gemini-2.5-flash)
+ * - Uses Gemini 3.5 Flash-Lite (with automatic 404 fallback to gemini-3.5-flash)
  *   when enabled + API Key + network available (10s connect / 15s read timeout).
  * - If Gemini skips any individual block id, falls back only for that block instead of failing the screen.
  * - On full API failure, falls back to offline ML Kit Translate while surfacing the exact error reason
