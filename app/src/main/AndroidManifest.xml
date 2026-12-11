@@ -5,6 +5,11 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
+    <!-- Quyền ForegroundService chuẩn Android 14–17 cho MediaProjection chụp 1 khung hình -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
     <application
         android:allowBackup="true"
         android:enableOnBackInvokedCallback="true"
@@ -24,20 +29,13 @@
             </intent-filter>
         </activity>
 
-        <!-- Activity trung gian trong suốt để thu gọn Control Center & hỗ trợ ACTION_ASSIST (ROLE_ASSISTANT) -->
+        <!-- Activity trong suốt xin quyền chụp màn hình MediaProjection -->
         <activity
-            android:name=".TrampolineActivity"
+            android:name=".CaptureRequestActivity"
             android:excludeFromRecents="true"
-            android:exported="true"
-            android:finishOnTaskLaunch="true"
-            android:noHistory="true"
+            android:exported="false"
             android:taskAffinity=""
-            android:theme="@style/Theme.SnapTranslate.Transparent">
-            <intent-filter>
-                <action android:name="android.intent.action.ASSIST" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-        </activity>
+            android:theme="@style/Theme.SnapTranslate.Translucent" />
 
         <!-- Màn hình hiển thị ảnh chụp + bản dịch toàn màn hình Edge-to-Edge -->
         <activity
@@ -64,33 +62,11 @@
                 android:value="false" />
         </service>
 
-        <!-- Digital Assistant (Assist API / ROLE_ASSISTANT) thay thế hoàn toàn quyền Trợ năng -->
+        <!-- ForegroundService chụp đúng 1 khung hình vào RAM rồi tự hủy ngay -->
         <service
-            android:name=".assist.SnapVoiceInteractionService"
-            android:exported="true"
-            android:label="@string/app_name"
-            android:permission="android.permission.BIND_VOICE_INTERACTION">
-            <meta-data
-                android:name="android.voice_interaction"
-                android:resource="@xml/voice_interaction_service" />
-            <intent-filter>
-                <action android:name="android.service.voice.VoiceInteractionService" />
-            </intent-filter>
-        </service>
-
-        <service
-            android:name=".assist.SnapVoiceInteractionSessionService"
-            android:exported="true"
-            android:permission="android.permission.BIND_VOICE_INTERACTION" />
-
-        <service
-            android:name=".assist.SnapRecognitionService"
-            android:exported="true"
-            android:label="@string/app_name">
-            <intent-filter>
-                <action android:name="android.speech.RecognitionService" />
-            </intent-filter>
-        </service>
+            android:name=".service.ScreenCaptureService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
 
     </application>
 

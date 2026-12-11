@@ -11,13 +11,12 @@
         <item name="android:windowLightStatusBar">true</item>
     </style>
 
-    <!-- Transparent theme for TrampolineActivity: invisible, zero animation -->
-    <style name="Theme.SnapTranslate.Transparent" parent="Theme.AppCompat.NoActionBar">
+    <!-- Translucent zero-animation theme for CaptureRequestActivity -->
+    <style name="Theme.SnapTranslate.Translucent" parent="@android:style/Theme.Translucent.NoTitleBar">
         <item name="android:windowIsTranslucent">true</item>
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:windowContentOverlay">@null</item>
         <item name="android:windowNoTitle">true</item>
-        <item name="android:windowIsFloating">false</item>
         <item name="android:backgroundDimEnabled">false</item>
         <item name="android:windowAnimationStyle">@null</item>
         <item name="android:windowDisablePreview">true</item>

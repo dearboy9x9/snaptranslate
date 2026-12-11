@@ -11,8 +11,8 @@ android {
         applicationId = "com.kien.snaptranslate"
         minSdk = 30
         targetSdk = 35
-        versionCode = 8
-        versionName = "3.1.0"
+        versionCode = 9
+        versionName = "4.0.0"
     }
 
     buildTypes {

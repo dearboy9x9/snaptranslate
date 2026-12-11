@@ -5,20 +5,15 @@ import android.content.Intent
 import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
-import android.widget.Toast
 import com.google.mlkit.nl.translate.TranslateLanguage
+import com.kien.snaptranslate.CaptureRequestActivity
 import com.kien.snaptranslate.R
-import com.kien.snaptranslate.TrampolineActivity
-import com.kien.snaptranslate.assist.SnapVoiceInteractionService
 import com.kien.snaptranslate.data.TranslatePrefs
 
 /**
  * Quick Settings Tile placed in Control Center.
- * - Reflects live Digital Assistant status via Tile.STATE_ACTIVE / Tile.STATE_INACTIVE.
- * - When active (isReady): collapses Control Center via TrampolineActivity, waits 400ms,
- *   and calls SnapVoiceInteractionService.triggerAssistScreenshot().
- * - When inactive: collapses Control Center and opens Digital Assistant settings directly
- *   with a Vietnamese setup prompt.
+ * Always displays Tile.STATE_ACTIVE and uses startActivityAndCollapse(PendingIntent) (API 34+)
+ * to collapse Control Center and launch CaptureRequestActivity directly.
  */
 class TranslateTileService : TileService() {
 
@@ -30,46 +25,25 @@ class TranslateTileService : TileService() {
     override fun onClick() {
         super.onClick()
         if (isLocked) {
-            unlockAndRun { handleTileClick() }
+            unlockAndRun { launchCaptureRequest() }
         } else {
-            handleTileClick()
+            launchCaptureRequest()
         }
     }
 
-    private fun handleTileClick() {
-        val ready = SnapVoiceInteractionService.isReady()
-
-        if (!ready) {
-            val messageRes = if (SnapVoiceInteractionService.isActiveAssistant(this)) {
-                R.string.msg_assistant_not_ready
-            } else {
-                R.string.msg_tile_enable_assistant
-            }
-            Toast.makeText(
-                applicationContext,
-                messageRes,
-                Toast.LENGTH_LONG
-            ).show()
-            val settingsIntent = SnapVoiceInteractionService.buildAssistantSettingsIntent(this)
-            collapseAndLaunchActivity(settingsIntent, REQUEST_CODE_ASSISTANT_SETTINGS)
-            return
-        }
-
-        val trampolineIntent = Intent(this, TrampolineActivity::class.java).apply {
+    private fun launchCaptureRequest() {
+        val intent = Intent(this, CaptureRequestActivity::class.java).apply {
             addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or
                     Intent.FLAG_ACTIVITY_CLEAR_TOP or
                     Intent.FLAG_ACTIVITY_NO_ANIMATION
             )
         }
-        collapseAndLaunchActivity(trampolineIntent, REQUEST_CODE_TRAMPOLINE)
-    }
 
-    private fun collapseAndLaunchActivity(intent: Intent, requestCode: Int) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             val pendingIntent = PendingIntent.getActivity(
                 this,
-                requestCode,
+                REQUEST_CODE_CAPTURE,
                 intent,
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
             )
@@ -82,26 +56,18 @@ class TranslateTileService : TileService() {
 
     private fun updateTileAppearance() {
         val tile = qsTile ?: return
-        val ready = SnapVoiceInteractionService.isReady() ||
-            SnapVoiceInteractionService.isActiveAssistant(this)
-
         tile.label = getString(R.string.tile_label)
-        tile.state = if (ready) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-        tile.subtitle = if (!ready) {
-            getString(R.string.tile_subtitle_disabled)
+        tile.state = Tile.STATE_ACTIVE
+        val defaultLang = TranslatePrefs.getDefaultTargetLanguage(this)
+        tile.subtitle = if (defaultLang == TranslateLanguage.ENGLISH) {
+            getString(R.string.tile_subtitle_en)
         } else {
-            val defaultLang = TranslatePrefs.getDefaultTargetLanguage(this)
-            if (defaultLang == TranslateLanguage.ENGLISH) {
-                getString(R.string.tile_subtitle_en)
-            } else {
-                getString(R.string.tile_subtitle_vi)
-            }
+            getString(R.string.tile_subtitle_vi)
         }
         tile.updateTile()
     }
 
     companion object {
-        private const val REQUEST_CODE_TRAMPOLINE = 1001
-        private const val REQUEST_CODE_ASSISTANT_SETTINGS = 1002
+        private const val REQUEST_CODE_CAPTURE = 1001
     }
 }

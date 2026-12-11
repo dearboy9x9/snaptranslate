@@ -1,25 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Dịch Nhanh</string>
-    <string name="app_subtitle">Dịch màn hình Trung → Việt / Anh · Assist API + AI Lai</string>
+    <string name="app_subtitle">Dịch màn hình Trung → Việt / Anh · MediaProjection + AI Lai</string>
 
     <string name="tile_label">Dịch Nhanh</string>
     <string name="tile_subtitle_vi">Trung → Việt</string>
     <string name="tile_subtitle_en">Trung → Anh</string>
-    <string name="tile_subtitle_disabled">Chưa bật Trợ lý</string>
 
-    <!-- MainActivity: Section 1 - Digital Assistant (Assist API) -->
-    <string name="section_assistant_title">1. Trợ lý kỹ thuật số (Không cần Trợ năng)</string>
-    <string name="section_assistant_desc">Dùng cơ chế Assist API (giống Circle to Search). Không xung đột app ngân hàng, không tốn pin nền.</string>
-    <string name="assistant_guide_1">1. Chọn \'Dịch Nhanh\' làm Digital assistant app.</string>
-    <string name="assistant_guide_2">2. Bật công tắc \'Use screenshot\'.</string>
-    <string name="status_activated">Đã kích hoạt</string>
-    <string name="status_not_activated">Chưa kích hoạt</string>
-    <string name="btn_open_assistant_settings">Mở cài đặt Trợ lý mặc định</string>
-    <string name="msg_tile_enable_assistant">Chọn Dịch Nhanh làm Trợ lý mặc định &amp; bật Use screenshot</string>
-    <string name="msg_assistant_not_ready">Dịch vụ Trợ lý chưa sẵn sàng, hãy thử chọn lại Dịch Nhanh làm trợ lý mặc định</string>
-    <string name="msg_enable_use_screenshot">Hãy bật \'Use screenshot\' trong cài đặt Digital assistant app</string>
-    <string name="msg_screenshot_timeout_error">Không nhận được ảnh màn hình! Hãy kiểm tra công tắc \'Use screen and app data\'</string>
+    <!-- ForegroundService notification for single-frame MediaProjection capture -->
+    <string name="capture_channel_name">Chụp màn hình dịch</string>
+    <string name="capture_channel_desc">Thông báo ngắn trong lúc chụp 1 khung hình vào RAM</string>
+    <string name="capture_notif_text">Đang chụp màn hình vào RAM để dịch…</string>
+
+    <!-- MainActivity: Section 1 - MediaProjection -->
+    <string name="section_capture_title">1. Cơ chế chụp màn hình (MediaProjection)</string>
+    <string name="status_capture_ready">Sẵn sàng · Không cần Trợ năng</string>
+    <string name="section_capture_desc">Chụp trực tiếp vào RAM, tự ngắt ngay sau 1 khung hình. An toàn 100% với App Ngân hàng, không tốn pin nền.</string>
+    <string name="capture_guide_1">1. Kéo Control Center xuống → Bấm nút Dịch Nhanh.</string>
+    <string name="capture_guide_2">2. Chọn Bắt đầu để chụp &amp; dịch ngay lập tức.</string>
 
     <!-- MainActivity: Section 2 - Hybrid Gemini AI -->
     <string name="section_ai_title">2. Chế độ dịch AI (Gemini)</string>

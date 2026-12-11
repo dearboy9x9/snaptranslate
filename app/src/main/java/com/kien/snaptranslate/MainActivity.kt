@@ -15,7 +15,6 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
 import com.google.mlkit.nl.translate.TranslateLanguage
-import com.kien.snaptranslate.assist.SnapVoiceInteractionService
 import com.kien.snaptranslate.data.TranslatePrefs
 import com.kien.snaptranslate.databinding.ActivityMainBinding
 import com.kien.snaptranslate.ml.GeminiApiException
@@ -27,7 +26,7 @@ import com.kien.snaptranslate.service.TranslateTileService
 import kotlinx.coroutines.launch
 
 /**
- * Minimalist Vietnamese setup screen for Digital Assistant (Assist API),
+ * Minimalist Vietnamese setup screen for MediaProjection screen capture,
  * Hybrid Gemini AI mode & Test Key, CNY-to-VND price conversion,
  * offline fallback language packs, default language, and Control Center guide.
  */
@@ -52,20 +51,9 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        SnapVoiceInteractionService.onStateChangedListener = {
-            if (!isFinishing && !isDestroyed) {
-                refreshAssistantStatus()
-            }
-        }
-        refreshAssistantStatus()
         refreshModelStatus()
         refreshLastAiErrorIfIdle()
         requestTileRefresh()
-    }
-
-    override fun onPause() {
-        super.onPause()
-        SnapVoiceInteractionService.onStateChangedListener = null
     }
 
     private fun applyEdgeToEdgeInsets() {
@@ -113,10 +101,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupListeners() {
-        binding.btnOpenAssistantSettings.setOnClickListener {
-            SnapVoiceInteractionService.openAssistantSettings(this)
-        }
-
         // Toggle Hybrid Gemini AI mode
         binding.switchGeminiAi.setOnCheckedChangeListener { _, isChecked ->
             TranslatePrefs.setGeminiEnabled(this, isChecked)
@@ -306,23 +290,6 @@ class MainActivity : AppCompatActivity() {
         val sample199 = PriceConverter.formatVndCompact(199.0 * rate)
         val sample1200 = PriceConverter.formatVndCompact(1200.0 * rate)
         binding.tvPricePreview.text = getString(R.string.price_preview_fmt, sample199, sample1200)
-    }
-
-    private fun refreshAssistantStatus() {
-        val active = SnapVoiceInteractionService.isActiveAssistant(this)
-        binding.tvAssistantStatus.text = getString(
-            if (active) R.string.status_activated else R.string.status_not_activated
-        )
-        val bgColor = ContextCompat.getColor(
-            this,
-            if (active) R.color.status_ok_bg else R.color.status_inactive_bg
-        )
-        val txtColor = ContextCompat.getColor(
-            this,
-            if (active) R.color.status_ok_text else R.color.status_inactive_text
-        )
-        binding.tvAssistantStatus.backgroundTintList = ColorStateList.valueOf(bgColor)
-        binding.tvAssistantStatus.setTextColor(txtColor)
     }
 
     private fun refreshModelStatus() {
