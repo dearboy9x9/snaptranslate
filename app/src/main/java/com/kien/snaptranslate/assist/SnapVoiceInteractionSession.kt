@@ -17,14 +17,16 @@ import com.kien.snaptranslate.data.ScreenshotHolder
 
 /**
  * Transparent Assistant session that receives the screen Bitmap straight into RAM via
- * onHandleScreenshot(), hands it to TranslateOverlayActivity via ScreenshotHolder,
- * and immediately closes itself without flashing any dark Assistant UI.
+ * onHandleScreenshot(), launches TranslateOverlayActivity via the privileged
+ * startAssistantActivity() API (bypassing Android 14–17 BAL restrictions), and safely
+ * dismisses itself after 150ms without ever freezing the screen.
  */
 class SnapVoiceInteractionSession(context: Context) : VoiceInteractionSession(context) {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var screenshotReceived = false
     private var safetyTimeoutRunnable: Runnable? = null
+    private var delayedDismissRunnable: Runnable? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -43,23 +45,28 @@ class SnapVoiceInteractionSession(context: Context) : VoiceInteractionSession(co
     override fun onShow(args: Bundle?, showFlags: Int) {
         super.onShow(args, showFlags)
         screenshotReceived = false
+        cancelDelayedDismiss()
 
-        // Ensure the session dialog window has zero background tint or dim
+        // Keep session window completely transparent and non-blocking so screen never feels frozen
         window?.window?.let { dialogWindow ->
             dialogWindow.setBackgroundDrawableResource(android.R.color.transparent)
             dialogWindow.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            dialogWindow.addFlags(
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+            )
         }
 
-        // Safety timeout in case an OEM ROM suppresses onHandleScreenshot completely
+        // 2-second safety guard: if onHandleScreenshot never arrives, notify user and close cleanly
         cancelSafetyTimeout()
         val timeout = Runnable {
             if (!screenshotReceived) {
                 Toast.makeText(
                     context.applicationContext,
-                    R.string.msg_enable_use_screenshot,
+                    R.string.msg_screenshot_timeout_error,
                     Toast.LENGTH_LONG
                 ).show()
-                dismissSession()
+                dismissSessionNow()
             }
         }
         safetyTimeoutRunnable = timeout
@@ -73,33 +80,22 @@ class SnapVoiceInteractionSession(context: Context) : VoiceInteractionSession(co
         if (screenshot == null || screenshot.isRecycled) {
             Toast.makeText(
                 context.applicationContext,
-                R.string.msg_enable_use_screenshot,
+                R.string.msg_screenshot_timeout_error,
                 Toast.LENGTH_LONG
             ).show()
-            dismissSession()
+            dismissSessionNow()
             return
         }
 
-        // Always copy into our own software ARGB_8888 Bitmap so hardware buffers and
-        // system-owned Assist bitmaps are safely detached and readable via getPixel().
-        val softwareBitmap: Bitmap? = try {
-            screenshot.copy(Bitmap.Config.ARGB_8888, false)
+        // Safely copy into a software ARGB_8888 Bitmap (fallback to original screenshot if copy returns null)
+        val safeBitmap: Bitmap = try {
+            screenshot.copy(Bitmap.Config.ARGB_8888, false) ?: screenshot
         } catch (_: Throwable) {
-            null
-        }
-
-        if (softwareBitmap == null) {
-            Toast.makeText(
-                context.applicationContext,
-                R.string.msg_screenshot_failed,
-                Toast.LENGTH_SHORT
-            ).show()
-            dismissSession()
-            return
+            screenshot
         }
 
         // Store solely in RAM singleton (never persisted to storage/MediaStore)
-        ScreenshotHolder.set(softwareBitmap)
+        ScreenshotHolder.set(safeBitmap)
 
         val overlayIntent = Intent(context, TranslateOverlayActivity::class.java).apply {
             addFlags(
@@ -108,9 +104,25 @@ class SnapVoiceInteractionSession(context: Context) : VoiceInteractionSession(co
                     Intent.FLAG_ACTIVITY_CLEAR_TOP
             )
         }
-        context.startActivity(overlayIntent)
 
-        dismissSession()
+        // Use privileged startAssistantActivity() to bypass Android 14–17 Background Activity Launch (BAL)
+        try {
+            startAssistantActivity(overlayIntent)
+        } catch (_: Throwable) {
+            try {
+                context.startActivity(overlayIntent)
+            } catch (_: Throwable) {
+            }
+        }
+
+        // Wait 150ms before hide()+finish() so TranslateOverlayActivity completes launch cleanly
+        cancelDelayedDismiss()
+        val dismiss = Runnable {
+            delayedDismissRunnable = null
+            dismissSessionNow()
+        }
+        delayedDismissRunnable = dismiss
+        mainHandler.postDelayed(dismiss, POST_LAUNCH_DISMISS_DELAY_MS)
     }
 
     override fun onHide() {
@@ -120,11 +132,13 @@ class SnapVoiceInteractionSession(context: Context) : VoiceInteractionSession(co
 
     override fun onDestroy() {
         cancelSafetyTimeout()
+        cancelDelayedDismiss()
         super.onDestroy()
     }
 
-    private fun dismissSession() {
+    private fun dismissSessionNow() {
         cancelSafetyTimeout()
+        cancelDelayedDismiss()
         try {
             hide()
         } catch (_: Exception) {
@@ -140,7 +154,13 @@ class SnapVoiceInteractionSession(context: Context) : VoiceInteractionSession(co
         safetyTimeoutRunnable = null
     }
 
+    private fun cancelDelayedDismiss() {
+        delayedDismissRunnable?.let { mainHandler.removeCallbacks(it) }
+        delayedDismissRunnable = null
+    }
+
     companion object {
-        private const val SCREENSHOT_SAFETY_TIMEOUT_MS = 2500L
+        private const val SCREENSHOT_SAFETY_TIMEOUT_MS = 2000L
+        private const val POST_LAUNCH_DISMISS_DELAY_MS = 150L
     }
 }

@@ -92,7 +92,7 @@ class SnapVoiceInteractionService : VoiceInteractionService() {
                 if (!triggerAssistScreenshot()) {
                     Toast.makeText(
                         appContext,
-                        R.string.msg_tile_enable_assistant,
+                        R.string.msg_assistant_not_ready,
                         Toast.LENGTH_LONG
                     ).show()
                     openAssistantSettings(appContext)

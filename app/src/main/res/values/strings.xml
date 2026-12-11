@@ -17,7 +17,9 @@
     <string name="status_not_activated">Chưa kích hoạt</string>
     <string name="btn_open_assistant_settings">Mở cài đặt Trợ lý mặc định</string>
     <string name="msg_tile_enable_assistant">Chọn Dịch Nhanh làm Trợ lý mặc định &amp; bật Use screenshot</string>
+    <string name="msg_assistant_not_ready">Dịch vụ Trợ lý chưa sẵn sàng, hãy thử chọn lại Dịch Nhanh làm trợ lý mặc định</string>
     <string name="msg_enable_use_screenshot">Hãy bật \'Use screenshot\' trong cài đặt Digital assistant app</string>
+    <string name="msg_screenshot_timeout_error">Không nhận được ảnh màn hình! Hãy kiểm tra công tắc \'Use screen and app data\'</string>
 
     <!-- MainActivity: Section 2 - Hybrid Gemini AI -->
     <string name="section_ai_title">2. Chế độ dịch AI (Gemini)</string>

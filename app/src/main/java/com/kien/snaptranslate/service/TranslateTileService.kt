@@ -40,9 +40,14 @@ class TranslateTileService : TileService() {
         val ready = SnapVoiceInteractionService.isReady()
 
         if (!ready) {
+            val messageRes = if (SnapVoiceInteractionService.isActiveAssistant(this)) {
+                R.string.msg_assistant_not_ready
+            } else {
+                R.string.msg_tile_enable_assistant
+            }
             Toast.makeText(
                 applicationContext,
-                R.string.msg_tile_enable_assistant,
+                messageRes,
                 Toast.LENGTH_LONG
             ).show()
             val settingsIntent = SnapVoiceInteractionService.buildAssistantSettingsIntent(this)
