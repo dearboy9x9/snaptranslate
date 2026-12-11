@@ -1,10 +1,8 @@
 package com.kien.snaptranslate
 
 import android.content.ComponentName
-import android.content.Intent
 import android.content.res.ColorStateList
 import android.os.Bundle
-import android.provider.Settings
 import android.service.quicksettings.TileService
 import android.view.View
 import android.widget.TextView
@@ -17,6 +15,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
 import com.google.mlkit.nl.translate.TranslateLanguage
+import com.kien.snaptranslate.assist.SnapVoiceInteractionService
 import com.kien.snaptranslate.data.TranslatePrefs
 import com.kien.snaptranslate.databinding.ActivityMainBinding
 import com.kien.snaptranslate.ml.GeminiApiException
@@ -24,12 +23,11 @@ import com.kien.snaptranslate.ml.GeminiTranslatorClient
 import com.kien.snaptranslate.ml.ModelManagerHelper
 import com.kien.snaptranslate.ml.OfflineModelStatus
 import com.kien.snaptranslate.ml.PriceConverter
-import com.kien.snaptranslate.service.TranslateAccessibilityService
 import com.kien.snaptranslate.service.TranslateTileService
 import kotlinx.coroutines.launch
 
 /**
- * Minimalist Vietnamese setup screen for smart Accessibility auto-disable,
+ * Minimalist Vietnamese setup screen for Digital Assistant (Assist API),
  * Hybrid Gemini AI mode & Test Key, CNY-to-VND price conversion,
  * offline fallback language packs, default language, and Control Center guide.
  */
@@ -54,12 +52,12 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        TranslateAccessibilityService.onStateChangedListener = {
+        SnapVoiceInteractionService.onStateChangedListener = {
             if (!isFinishing && !isDestroyed) {
-                refreshAccessibilityStatus()
+                refreshAssistantStatus()
             }
         }
-        refreshAccessibilityStatus()
+        refreshAssistantStatus()
         refreshModelStatus()
         refreshLastAiErrorIfIdle()
         requestTileRefresh()
@@ -67,7 +65,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
-        TranslateAccessibilityService.onStateChangedListener = null
+        SnapVoiceInteractionService.onStateChangedListener = null
     }
 
     private fun applyEdgeToEdgeInsets() {
@@ -88,17 +86,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun loadSavedSettings() {
-        // Smart Accessibility auto-disable timeout
-        val savedTimeout = TranslatePrefs.getAutoDisableMinutes(this)
-        val timeoutBtnId = when (savedTimeout) {
-            1 -> R.id.btnTimeout1Min
-            5 -> R.id.btnTimeout5Min
-            0 -> R.id.btnTimeoutNever
-            else -> R.id.btnTimeout2Min
-        }
-        binding.toggleAutoDisableTimeout.check(timeoutBtnId)
-        updateAccessibilitySmartNote(savedTimeout)
-
         // Hybrid Gemini AI preferences
         val geminiEnabled = TranslatePrefs.isGeminiEnabled(this)
         val savedKey = TranslatePrefs.getGeminiApiKey(this)
@@ -126,33 +113,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupListeners() {
-        // Auto-disable timeout selector (1m / 2m / 5m / Never)
-        binding.toggleAutoDisableTimeout.addOnButtonCheckedListener { _, checkedId, isChecked ->
-            if (!isChecked) return@addOnButtonCheckedListener
-            val minutes = when (checkedId) {
-                R.id.btnTimeout1Min -> 1
-                R.id.btnTimeout5Min -> 5
-                R.id.btnTimeoutNever -> 0
-                else -> 2
-            }
-            TranslatePrefs.setAutoDisableMinutes(this, minutes)
-            updateAccessibilitySmartNote(minutes)
-            TranslateAccessibilityService.onAutoDisableTimeoutChanged()
-        }
-
-        binding.btnOpenAccessibility.setOnClickListener {
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-        }
-
-        // Instant manual disable button for Banking safety
-        binding.btnDisableAccessibilityNow.setOnClickListener {
-            val disabled = TranslateAccessibilityService.disableImmediately(this)
-            if (disabled) {
-                Toast.makeText(this, R.string.msg_disabled_manually, Toast.LENGTH_SHORT).show()
-                refreshAccessibilityStatus()
-            } else {
-                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-            }
+        binding.btnOpenAssistantSettings.setOnClickListener {
+            SnapVoiceInteractionService.openAssistantSettings(this)
         }
 
         // Toggle Hybrid Gemini AI mode
@@ -209,14 +171,6 @@ class MainActivity : AppCompatActivity() {
             }
             TranslatePrefs.setDefaultTargetLanguage(this, selectedLang)
             requestTileRefresh()
-        }
-    }
-
-    private fun updateAccessibilitySmartNote(minutes: Int) {
-        binding.tvAccessibilitySmartNote.text = if (minutes > 0) {
-            getString(R.string.accessibility_smart_note_fmt, minutes)
-        } else {
-            getString(R.string.accessibility_smart_note_never)
         }
     }
 
@@ -354,15 +308,21 @@ class MainActivity : AppCompatActivity() {
         binding.tvPricePreview.text = getString(R.string.price_preview_fmt, sample199, sample1200)
     }
 
-    private fun refreshAccessibilityStatus() {
-        val enabled = TranslateAccessibilityService.isServiceEnabled(this)
-        styleStatusBadge(
-            textView = binding.tvAccessibilityStatus,
-            isReady = enabled,
-            readyText = getString(R.string.status_enabled),
-            pendingText = getString(R.string.status_disabled)
+    private fun refreshAssistantStatus() {
+        val active = SnapVoiceInteractionService.isActiveAssistant(this)
+        binding.tvAssistantStatus.text = getString(
+            if (active) R.string.status_activated else R.string.status_not_activated
         )
-        binding.btnDisableAccessibilityNow.visibility = if (enabled) View.VISIBLE else View.GONE
+        val bgColor = ContextCompat.getColor(
+            this,
+            if (active) R.color.status_ok_bg else R.color.status_inactive_bg
+        )
+        val txtColor = ContextCompat.getColor(
+            this,
+            if (active) R.color.status_ok_text else R.color.status_inactive_text
+        )
+        binding.tvAssistantStatus.backgroundTintList = ColorStateList.valueOf(bgColor)
+        binding.tvAssistantStatus.setTextColor(txtColor)
     }
 
     private fun refreshModelStatus() {

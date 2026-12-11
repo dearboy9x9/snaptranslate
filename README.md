@@ -1,17 +1,17 @@
-# Dịch Nhanh (`com.kien.snaptranslate`) — v2.0
+# Dịch Nhanh (`com.kien.snaptranslate`) — v3.0
 
-Ứng dụng Android dịch màn hình **Lai (Hybrid: OCR Offline + Gemini 3.5 Flash-Lite + Tự động lùi về Offline)** từ tiếng Trung sang tiếng Việt hoặc tiếng Anh, tối ưu cho Android 14–17 (`minSdk = 30`, `compileSdk = 35`, `targetSdk = 35`).
+Ứng dụng Android dịch màn hình **không cần quyền Trợ năng (Assist API giống Circle to Search)** kết hợp động cơ dịch **Lai (OCR Offline + Gemini 3.5 Flash-Lite + Auto-Fallback Offline)** từ tiếng Trung sang tiếng Việt hoặc tiếng Anh, tối ưu cho Android 14–17 (`minSdk = 30`, `compileSdk = 35`, `targetSdk = 35`).
 
-## Tính năng nổi bật (v2)
+## Tính năng nổi bật (v3.0)
+- **Cơ chế Digital Assistant (`VoiceInteractionService` / Assist API)**:
+  - Xóa bỏ hoàn toàn `AccessibilityService` — **tuyệt đối không xung đột App Ngân hàng / Ví điện tử / VNeID**, không chạy ngầm tốn pin.
+  - Bấm nút **Dịch Nhanh** trên Control Center (`TranslateTileService`) → thu gọn bảng điều khiển qua `TrampolineActivity` (chờ 400ms) → gọi `showSession(..., SHOW_WITH_SCREENSHOT)` → nhận Bitmap thẳng vào RAM (`ScreenshotHolder`), không lưu tệp rác/MediaStore.
 - **Động cơ dịch Lai (Hybrid)**:
   - **ML Kit Chinese OCR (`16.0.1`)** chạy 100% offline trên máy (tuyệt đối không upload ảnh lên mạng).
-  - Gom toàn bộ khối chữ thành mảng JSON gửi **Gemini 3.5 Flash-Lite** (`responseMimeType = "application/json"`, timeout **5 giây**) kèm System Prompt chuyên ngành (Sàn TMĐT Trung Quốc, Cầu lông, Điện thoại/Công nghệ, Thời trang/Thể thao, Giày dép, Linh kiện PC/Laptop).
-  - **Auto-Fallback Offline**: Nếu tắt AI, chưa nhập API Key, mất mạng, quá 5 giây hoặc API lỗi → tự động chuyển sang **ML Kit Translate Offline (`17.0.3`)** tức thì kèm thông báo `"Đang dùng dịch Offline"`.
-- **Tự động quy đổi giá Tệ (`¥`, `￥`, `元`) → VNĐ**: Tỷ giá mặc định `1 CNY = 4.000 VNĐ` (tùy chỉnh trong cài đặt), hỗ trợ cả chế độ AI lẫn hậu xử lý Regex ở chế độ Offline (ví dụ `¥199 (~796k)`, `¥1200 (~4.8tr)`).
-- **Giữ nguyên 100% lõi siêu nhẹ v1**:
-  - **Quick Settings Tile (`TranslateTileService`)** dùng `startActivityAndCollapse(PendingIntent)` (API 34+) + `TrampolineActivity` chờ 400ms.
-  - **Chụp thẳng vào RAM (`TranslateAccessibilityService`)** bằng `takeScreenshot()`, đóng ngay `HardwareBuffer`, lưu `ScreenshotHolder` (không lưu tệp rác/MediaStore).
-  - **Vẽ đè kiểu Google Translate (`TranslatedImageView`)** Edge-to-Edge, đổi nhanh `VI`/`EN` ngay trên ảnh trong RAM, nút con mắt nhấn giữ soi ảnh gốc, vuốt Back giải phóng RAM (`bitmap.recycle()`) và đóng không hiệu ứng.
+  - Gom toàn bộ khối chữ thành mảng JSON gửi **`gemini-3.5-flash-lite`** (dự phòng **`gemini-3.5-flash`** khi gặp 404, timeout 10s/15s) kèm System Prompt chuyên ngành 5 mảng + Sàn TMĐT Trung Quốc.
+  - **Auto-Fallback Offline**: Tự động chuyển sang **ML Kit Translate Offline (`17.0.3`)** kèm hiển thị rõ mã lỗi thực tế và nút **`Test Key`** kiểm tra ngay trong cài đặt.
+- **Tự động quy đổi giá Tệ (`¥`, `￥`, `元`) → VNĐ**: Tỷ giá mặc định `1 CNY = 4.000 VNĐ`, hoạt động cả ở chế độ AI lẫn Offline.
+- **Màn hình dịch Edge-to-Edge (`TranslateOverlayActivity` + `TranslatedImageView`)**: Vẽ đè kiểu Google Translate, đổi nhanh `VI`/`EN` trên ảnh trong RAM, nút con mắt nhấn giữ soi ảnh gốc, vuốt Back giải phóng RAM (`bitmap.recycle()`) và đóng không hiệu ứng.
 
 ## Build APK
 ### Trên GitHub Actions

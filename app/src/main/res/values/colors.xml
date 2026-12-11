@@ -15,6 +15,8 @@
 
     <color name="status_ok_bg">#E6F4EA</color>
     <color name="status_ok_text">#137333</color>
+    <color name="status_inactive_bg">#E5E7EB</color>
+    <color name="status_inactive_text">#4B5563</color>
     <color name="status_warn_bg">#FEF3C7</color>
     <color name="status_warn_text">#B45309</color>
     <color name="status_error_bg">#FEE2E2</color>

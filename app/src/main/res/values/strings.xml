@@ -1,35 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Dịch Nhanh</string>
-    <string name="app_subtitle">Dịch màn hình Trung → Việt / Anh · AI Lai + Offline</string>
+    <string name="app_subtitle">Dịch màn hình Trung → Việt / Anh · Assist API + AI Lai</string>
 
     <string name="tile_label">Dịch Nhanh</string>
     <string name="tile_subtitle_vi">Trung → Việt</string>
     <string name="tile_subtitle_en">Trung → Anh</string>
-    <string name="tile_subtitle_disabled">Chưa bật Trợ năng</string>
+    <string name="tile_subtitle_disabled">Chưa bật Trợ lý</string>
 
-    <string name="accessibility_service_label">Dịch Nhanh (Chụp màn hình dịch)</string>
-    <string name="accessibility_service_summary">Chụp màn hình trực tiếp vào RAM để dịch chữ Trung</string>
-    <string name="accessibility_service_description">Dịch Nhanh chỉ dùng quyền Trợ năng để chụp màn hình trực tiếp vào RAM khi bạn bấm nút trên Control Center. Ảnh tuyệt đối không được lưu vào bộ nhớ hay gửi ra ngoài, và bị xóa ngay khi vuốt Back.</string>
-
-    <!-- MainActivity: Section 1 - Accessibility -->
-    <string name="section_accessibility_title">1. Quyền Trợ năng</string>
-    <string name="section_accessibility_desc">Cần bật để chụp màn hình trực tiếp vào RAM mà không lưu tệp ảnh.</string>
-    <string name="accessibility_smart_note_fmt">Tự giữ khi dùng Taobao, Pinduoduo, 1688, Xianyu · Tự tắt sau %1$d phút khi thoát · Tự tắt ngay 0s khi mở App Ngân hàng.</string>
-    <string name="accessibility_smart_note_never">Tự giữ khi dùng Taobao, Pinduoduo, 1688, Xianyu · Không tự tắt khi thoát · Tự tắt ngay 0s khi mở App Ngân hàng.</string>
-    <string name="label_auto_disable_timeout">Thời gian tự tắt khi thoát app mua sắm:</string>
-    <string name="timeout_1_min">1 phút</string>
-    <string name="timeout_2_min">2 phút</string>
-    <string name="timeout_5_min">5 phút</string>
-    <string name="timeout_never">Không tự tắt</string>
-    <string name="status_enabled">Đã bật</string>
-    <string name="status_disabled">Chưa bật</string>
-    <string name="btn_open_accessibility">Mở cài đặt Trợ năng</string>
-    <string name="btn_disable_now_banking">Tắt ngay (để vào App Ngân hàng)</string>
-    <string name="msg_disabled_manually">Đã tắt quyền Trợ năng Dịch Nhanh.</string>
-    <string name="msg_auto_disabled_banking">Dịch Nhanh đã tự tắt ngay để bảo mật App Ngân hàng</string>
-    <string name="msg_auto_disabled_idle_fmt">Dịch Nhanh đã tự tắt do không dùng app mua sắm sau %1$d phút</string>
-    <string name="msg_tile_enable_accessibility">Hãy bật Trợ năng cho Dịch Nhanh</string>
+    <!-- MainActivity: Section 1 - Digital Assistant (Assist API) -->
+    <string name="section_assistant_title">1. Trợ lý kỹ thuật số (Không cần Trợ năng)</string>
+    <string name="section_assistant_desc">Dùng cơ chế Assist API (giống Circle to Search). Không xung đột app ngân hàng, không tốn pin nền.</string>
+    <string name="assistant_guide_1">1. Chọn \'Dịch Nhanh\' làm Digital assistant app.</string>
+    <string name="assistant_guide_2">2. Bật công tắc \'Use screenshot\'.</string>
+    <string name="status_activated">Đã kích hoạt</string>
+    <string name="status_not_activated">Chưa kích hoạt</string>
+    <string name="btn_open_assistant_settings">Mở cài đặt Trợ lý mặc định</string>
+    <string name="msg_tile_enable_assistant">Chọn Dịch Nhanh làm Trợ lý mặc định &amp; bật Use screenshot</string>
+    <string name="msg_enable_use_screenshot">Hãy bật \'Use screenshot\' trong cài đặt Digital assistant app</string>
 
     <!-- MainActivity: Section 2 - Hybrid Gemini AI -->
     <string name="section_ai_title">2. Chế độ dịch AI (Gemini)</string>
@@ -87,9 +75,7 @@
     <string name="lang_code_en">EN</string>
     <string name="cd_toggle_language">Chuyển đổi ngôn ngữ dịch Việt / Anh</string>
     <string name="cd_peek_original">Nhấn giữ để xem ảnh gốc tiếng Trung</string>
-    <string name="msg_enable_accessibility_first">Vui lòng bật quyền Trợ năng cho Dịch Nhanh trước.</string>
     <string name="msg_screenshot_failed">Không thể chụp màn hình (ứng dụng có thể đang bảo mật hiển thị).</string>
-    <string name="msg_screenshot_throttled">Thao tác quá nhanh, vui lòng thử lại sau 1 giây.</string>
     <string name="msg_models_not_downloaded">Chưa tải gói ngôn ngữ Offline. Hãy mở Dịch Nhanh để tải trước.</string>
     <string name="msg_no_chinese_found">Không tìm thấy chữ tiếng Trung trên màn hình</string>
     <string name="msg_using_offline_mode">Đang dùng dịch Offline</string>

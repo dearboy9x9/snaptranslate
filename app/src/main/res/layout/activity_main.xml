@@ -35,7 +35,7 @@
             android:textColor="@color/text_secondary"
             android:textSize="14sp" />
 
-        <!-- Card 1: Accessibility Permission -->
+        <!-- Card 1: Digital Assistant (Assist API, no Accessibility needed) -->
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -62,123 +62,60 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="@string/section_accessibility_title"
+                        android:text="@string/section_assistant_title"
                         android:textColor="@color/text_primary"
                         android:textSize="16sp"
                         android:textStyle="bold" />
 
                     <TextView
-                        android:id="@+id/tvAccessibilityStatus"
+                        android:id="@+id/tvAssistantStatus"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
                         android:background="@drawable/bg_status_badge"
                         android:paddingHorizontal="10dp"
                         android:paddingVertical="4dp"
-                        android:text="@string/status_disabled"
-                        android:textColor="@color/status_warn_text"
+                        android:text="@string/status_not_activated"
+                        android:textColor="@color/status_inactive_text"
                         android:textSize="12sp"
                         android:textStyle="bold" />
                 </LinearLayout>
 
                 <TextView
-                    android:id="@+id/tvAccessibilitySmartNote"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
                     android:lineSpacingExtra="2dp"
-                    android:text="@string/section_accessibility_desc"
+                    android:text="@string/section_assistant_desc"
                     android:textColor="@color/text_secondary"
                     android:textSize="13sp" />
 
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:text="@string/label_auto_disable_timeout"
-                    android:textColor="@color/text_muted"
-                    android:textSize="12sp" />
+                    android:layout_marginTop="8dp"
+                    android:lineSpacingExtra="2dp"
+                    android:text="@string/assistant_guide_1"
+                    android:textColor="@color/text_primary"
+                    android:textSize="12.5sp" />
 
-                <com.google.android.material.button.MaterialButtonToggleGroup
-                    android:id="@+id/toggleAutoDisableTimeout"
+                <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    app:checkedButton="@id/btnTimeout2Min"
-                    app:selectionRequired="true"
-                    app:singleSelection="true">
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnTimeout1Min"
-                        style="?attr/materialButtonOutlinedStyle"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:minWidth="0dp"
-                        android:paddingHorizontal="2dp"
-                        android:text="@string/timeout_1_min"
-                        android:textAllCaps="false"
-                        android:textSize="11.5sp" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnTimeout2Min"
-                        style="?attr/materialButtonOutlinedStyle"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:minWidth="0dp"
-                        android:paddingHorizontal="2dp"
-                        android:text="@string/timeout_2_min"
-                        android:textAllCaps="false"
-                        android:textSize="11.5sp" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnTimeout5Min"
-                        style="?attr/materialButtonOutlinedStyle"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:minWidth="0dp"
-                        android:paddingHorizontal="2dp"
-                        android:text="@string/timeout_5_min"
-                        android:textAllCaps="false"
-                        android:textSize="11.5sp" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnTimeoutNever"
-                        style="?attr/materialButtonOutlinedStyle"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1.35"
-                        android:minWidth="0dp"
-                        android:paddingHorizontal="2dp"
-                        android:text="@string/timeout_never"
-                        android:textAllCaps="false"
-                        android:textSize="11.5sp" />
-                </com.google.android.material.button.MaterialButtonToggleGroup>
+                    android:layout_marginTop="2dp"
+                    android:lineSpacingExtra="2dp"
+                    android:text="@string/assistant_guide_2"
+                    android:textColor="@color/text_primary"
+                    android:textSize="12.5sp" />
 
                 <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnOpenAccessibility"
+                    android:id="@+id/btnOpenAssistantSettings"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
-                    android:text="@string/btn_open_accessibility"
+                    android:text="@string/btn_open_assistant_settings"
                     android:textAllCaps="false"
                     app:cornerRadius="12dp" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnDisableAccessibilityNow"
-                    style="?attr/materialButtonOutlinedStyle"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:text="@string/btn_disable_now_banking"
-                    android:textAllCaps="false"
-                    android:textColor="@color/status_error_text"
-                    android:visibility="gone"
-                    app:backgroundTint="@color/status_error_bg"
-                    app:cornerRadius="12dp"
-                    app:strokeColor="@color/status_error_stroke"
-                    app:strokeWidth="1dp" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 

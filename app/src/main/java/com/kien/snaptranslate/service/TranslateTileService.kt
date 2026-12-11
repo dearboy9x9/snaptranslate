@@ -3,22 +3,22 @@ package com.kien.snaptranslate.service
 import android.app.PendingIntent
 import android.content.Intent
 import android.os.Build
-import android.provider.Settings
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import android.widget.Toast
 import com.google.mlkit.nl.translate.TranslateLanguage
 import com.kien.snaptranslate.R
 import com.kien.snaptranslate.TrampolineActivity
+import com.kien.snaptranslate.assist.SnapVoiceInteractionService
 import com.kien.snaptranslate.data.TranslatePrefs
 
 /**
  * Quick Settings Tile placed in Control Center.
- * - Reflects live Accessibility status via Tile.STATE_ACTIVE / Tile.STATE_INACTIVE.
- * - If Accessibility is OFF when clicked: collapses Control Center and opens Accessibility Settings
- *   directly with a brief Vietnamese prompt.
- * - If Accessibility is ON: collapses Control Center via startActivityAndCollapse(PendingIntent)
- *   (API 34+) and launches TrampolineActivity.
+ * - Reflects live Digital Assistant status via Tile.STATE_ACTIVE / Tile.STATE_INACTIVE.
+ * - When active (isReady): collapses Control Center via TrampolineActivity, waits 400ms,
+ *   and calls SnapVoiceInteractionService.triggerAssistScreenshot().
+ * - When inactive: collapses Control Center and opens Digital Assistant settings directly
+ *   with a Vietnamese setup prompt.
  */
 class TranslateTileService : TileService() {
 
@@ -37,19 +37,16 @@ class TranslateTileService : TileService() {
     }
 
     private fun handleTileClick() {
-        val enabled = TranslateAccessibilityService.isRunning() ||
-            TranslateAccessibilityService.isServiceEnabled(this)
+        val ready = SnapVoiceInteractionService.isReady()
 
-        if (!enabled) {
+        if (!ready) {
             Toast.makeText(
                 applicationContext,
-                R.string.msg_tile_enable_accessibility,
-                Toast.LENGTH_SHORT
+                R.string.msg_tile_enable_assistant,
+                Toast.LENGTH_LONG
             ).show()
-            val settingsIntent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            }
-            collapseAndLaunchActivity(settingsIntent, REQUEST_CODE_ACCESSIBILITY_SETTINGS)
+            val settingsIntent = SnapVoiceInteractionService.buildAssistantSettingsIntent(this)
+            collapseAndLaunchActivity(settingsIntent, REQUEST_CODE_ASSISTANT_SETTINGS)
             return
         }
 
@@ -80,12 +77,12 @@ class TranslateTileService : TileService() {
 
     private fun updateTileAppearance() {
         val tile = qsTile ?: return
-        val enabled = TranslateAccessibilityService.isRunning() ||
-            TranslateAccessibilityService.isServiceEnabled(this)
+        val ready = SnapVoiceInteractionService.isReady() ||
+            SnapVoiceInteractionService.isActiveAssistant(this)
 
         tile.label = getString(R.string.tile_label)
-        tile.state = if (enabled) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-        tile.subtitle = if (!enabled) {
+        tile.state = if (ready) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+        tile.subtitle = if (!ready) {
             getString(R.string.tile_subtitle_disabled)
         } else {
             val defaultLang = TranslatePrefs.getDefaultTargetLanguage(this)
@@ -100,6 +97,6 @@ class TranslateTileService : TileService() {
 
     companion object {
         private const val REQUEST_CODE_TRAMPOLINE = 1001
-        private const val REQUEST_CODE_ACCESSIBILITY_SETTINGS = 1002
+        private const val REQUEST_CODE_ASSISTANT_SETTINGS = 1002
     }
 }

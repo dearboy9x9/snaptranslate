@@ -3,12 +3,12 @@ package com.kien.snaptranslate
 import android.app.Activity
 import android.os.Build
 import android.os.Bundle
-import com.kien.snaptranslate.service.TranslateAccessibilityService
+import com.kien.snaptranslate.assist.SnapVoiceInteractionService
 
 /**
  * Transparent trampoline Activity invoked by TranslateTileService.
  * Finishes immediately and waits 400ms (so Control Center blur/shade completely disappears)
- * before signaling TranslateAccessibilityService to capture the screen.
+ * before triggering SnapVoiceInteractionService.triggerAssistScreenshot().
  */
 class TrampolineActivity : Activity() {
 
@@ -17,8 +17,8 @@ class TrampolineActivity : Activity() {
         disableTransitions()
 
         // Close immediately so no window interferes with the underlying app,
-        // while scheduling capture 400ms later on the process main Handler.
-        TranslateAccessibilityService.scheduleCapture(
+        // while scheduling Assist screenshot capture 400ms later on the main Handler.
+        SnapVoiceInteractionService.scheduleAssistCapture(
             context = applicationContext,
             delayMs = CONTROL_CENTER_DISMISS_DELAY_MS
         )
