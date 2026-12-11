@@ -24,15 +24,20 @@
             </intent-filter>
         </activity>
 
-        <!-- Activity trung gian trong suốt để thu gọn Control Center không lộ giao diện -->
+        <!-- Activity trung gian trong suốt để thu gọn Control Center & hỗ trợ ACTION_ASSIST (ROLE_ASSISTANT) -->
         <activity
             android:name=".TrampolineActivity"
             android:excludeFromRecents="true"
-            android:exported="false"
+            android:exported="true"
             android:finishOnTaskLaunch="true"
             android:noHistory="true"
             android:taskAffinity=""
-            android:theme="@style/Theme.SnapTranslate.Transparent" />
+            android:theme="@style/Theme.SnapTranslate.Transparent">
+            <intent-filter>
+                <action android:name="android.intent.action.ASSIST" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
 
         <!-- Màn hình hiển thị ảnh chụp + bản dịch toàn màn hình Edge-to-Edge -->
         <activity
@@ -59,7 +64,7 @@
                 android:value="false" />
         </service>
 
-        <!-- Digital Assistant (Assist API) thay thế hoàn toàn quyền Trợ năng -->
+        <!-- Digital Assistant (Assist API / ROLE_ASSISTANT) thay thế hoàn toàn quyền Trợ năng -->
         <service
             android:name=".assist.SnapVoiceInteractionService"
             android:exported="true"
@@ -77,6 +82,15 @@
             android:name=".assist.SnapVoiceInteractionSessionService"
             android:exported="true"
             android:permission="android.permission.BIND_VOICE_INTERACTION" />
+
+        <service
+            android:name=".assist.SnapRecognitionService"
+            android:exported="true"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.speech.RecognitionService" />
+            </intent-filter>
+        </service>
 
     </application>
 

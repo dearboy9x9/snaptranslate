@@ -16,11 +16,16 @@ class TrampolineActivity : Activity() {
         super.onCreate(savedInstanceState)
         disableTransitions()
 
-        // Close immediately so no window interferes with the underlying app,
-        // while scheduling Assist screenshot capture 400ms later on the main Handler.
+        // Close immediately so no window interferes with the underlying app:
+        // wait 400ms after Quick Settings collapse (or 100ms for direct ACTION_ASSIST).
+        val delayMs = if (intent?.action == android.content.Intent.ACTION_ASSIST) {
+            DIRECT_ASSIST_DELAY_MS
+        } else {
+            CONTROL_CENTER_DISMISS_DELAY_MS
+        }
         SnapVoiceInteractionService.scheduleAssistCapture(
             context = applicationContext,
-            delayMs = CONTROL_CENTER_DISMISS_DELAY_MS
+            delayMs = delayMs
         )
 
         finish()
@@ -46,5 +51,6 @@ class TrampolineActivity : Activity() {
 
     companion object {
         private const val CONTROL_CENTER_DISMISS_DELAY_MS = 400L
+        private const val DIRECT_ASSIST_DELAY_MS = 100L
     }
 }
