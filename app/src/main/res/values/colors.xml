@@ -19,6 +19,7 @@
     <color name="status_warn_text">#B45309</color>
     <color name="status_error_bg">#FEE2E2</color>
     <color name="status_error_text">#B91C1C</color>
+    <color name="status_error_stroke">#FCA5A5</color>
 
     <color name="toolbar_bg">#D9181C22</color>
     <color name="toolbar_stroke">#33FFFFFF</color>

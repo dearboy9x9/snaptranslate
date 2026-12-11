@@ -15,9 +15,21 @@
     <!-- MainActivity: Section 1 - Accessibility -->
     <string name="section_accessibility_title">1. Quyền Trợ năng</string>
     <string name="section_accessibility_desc">Cần bật để chụp màn hình trực tiếp vào RAM mà không lưu tệp ảnh.</string>
+    <string name="accessibility_smart_note_fmt">Tự giữ khi dùng Taobao, Pinduoduo, 1688, Xianyu · Tự tắt sau %1$d phút khi thoát · Tự tắt ngay 0s khi mở App Ngân hàng.</string>
+    <string name="accessibility_smart_note_never">Tự giữ khi dùng Taobao, Pinduoduo, 1688, Xianyu · Không tự tắt khi thoát · Tự tắt ngay 0s khi mở App Ngân hàng.</string>
+    <string name="label_auto_disable_timeout">Thời gian tự tắt khi thoát app mua sắm:</string>
+    <string name="timeout_1_min">1 phút</string>
+    <string name="timeout_2_min">2 phút</string>
+    <string name="timeout_5_min">5 phút</string>
+    <string name="timeout_never">Không tự tắt</string>
     <string name="status_enabled">Đã bật</string>
     <string name="status_disabled">Chưa bật</string>
     <string name="btn_open_accessibility">Mở cài đặt Trợ năng</string>
+    <string name="btn_disable_now_banking">Tắt ngay (để vào App Ngân hàng)</string>
+    <string name="msg_disabled_manually">Đã tắt quyền Trợ năng Dịch Nhanh.</string>
+    <string name="msg_auto_disabled_banking">Dịch Nhanh đã tự tắt ngay để bảo mật App Ngân hàng</string>
+    <string name="msg_auto_disabled_idle_fmt">Dịch Nhanh đã tự tắt do không dùng app mua sắm sau %1$d phút</string>
+    <string name="msg_tile_enable_accessibility">Hãy bật Trợ năng cho Dịch Nhanh</string>
 
     <!-- MainActivity: Section 2 - Hybrid Gemini AI -->
     <string name="section_ai_title">2. Chế độ dịch AI (Gemini)</string>

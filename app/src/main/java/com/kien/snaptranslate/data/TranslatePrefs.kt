@@ -12,8 +12,10 @@ object TranslatePrefs {
     private const val KEY_PRICE_CONVERSION_ENABLED = "price_conversion_enabled"
     private const val KEY_CNY_TO_VND_RATE = "cny_to_vnd_rate"
     private const val KEY_LAST_AI_ERROR = "last_ai_error"
+    private const val KEY_AUTO_DISABLE_MINUTES = "auto_disable_minutes"
 
     const val DEFAULT_CNY_TO_VND_RATE = 4000
+    const val DEFAULT_AUTO_DISABLE_MINUTES = 2
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -82,6 +84,22 @@ object TranslatePrefs {
         val validRate = if (rate > 0) rate else DEFAULT_CNY_TO_VND_RATE
         prefs(context).edit()
             .putInt(KEY_CNY_TO_VND_RATE, validRate)
+            .apply()
+    }
+
+    /**
+     * Idle auto-disable timeout in minutes when outside Chinese shopping apps:
+     * 1, 2 (default), 5, or 0 (never auto-disable on idle; banking blacklist 0s protection stays active).
+     */
+    fun getAutoDisableMinutes(context: Context): Int {
+        val saved = prefs(context).getInt(KEY_AUTO_DISABLE_MINUTES, DEFAULT_AUTO_DISABLE_MINUTES)
+        return if (saved in setOf(0, 1, 2, 5)) saved else DEFAULT_AUTO_DISABLE_MINUTES
+    }
+
+    fun setAutoDisableMinutes(context: Context, minutes: Int) {
+        val valid = if (minutes in setOf(0, 1, 2, 5)) minutes else DEFAULT_AUTO_DISABLE_MINUTES
+        prefs(context).edit()
+            .putInt(KEY_AUTO_DISABLE_MINUTES, valid)
             .apply()
     }
 

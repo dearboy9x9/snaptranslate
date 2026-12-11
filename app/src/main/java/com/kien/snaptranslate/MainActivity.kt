@@ -29,9 +29,9 @@ import com.kien.snaptranslate.service.TranslateTileService
 import kotlinx.coroutines.launch
 
 /**
- * Minimalist Vietnamese setup screen for permissions, Hybrid Gemini AI mode, API Key & Test Key,
- * CNY-to-VND price conversion, offline fallback language packs, default language,
- * and Control Center Quick Settings Tile instructions.
+ * Minimalist Vietnamese setup screen for smart Accessibility auto-disable,
+ * Hybrid Gemini AI mode & Test Key, CNY-to-VND price conversion,
+ * offline fallback language packs, default language, and Control Center guide.
  */
 class MainActivity : AppCompatActivity() {
 
@@ -54,10 +54,20 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        TranslateAccessibilityService.onStateChangedListener = {
+            if (!isFinishing && !isDestroyed) {
+                refreshAccessibilityStatus()
+            }
+        }
         refreshAccessibilityStatus()
         refreshModelStatus()
         refreshLastAiErrorIfIdle()
         requestTileRefresh()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        TranslateAccessibilityService.onStateChangedListener = null
     }
 
     private fun applyEdgeToEdgeInsets() {
@@ -78,6 +88,17 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun loadSavedSettings() {
+        // Smart Accessibility auto-disable timeout
+        val savedTimeout = TranslatePrefs.getAutoDisableMinutes(this)
+        val timeoutBtnId = when (savedTimeout) {
+            1 -> R.id.btnTimeout1Min
+            5 -> R.id.btnTimeout5Min
+            0 -> R.id.btnTimeoutNever
+            else -> R.id.btnTimeout2Min
+        }
+        binding.toggleAutoDisableTimeout.check(timeoutBtnId)
+        updateAccessibilitySmartNote(savedTimeout)
+
         // Hybrid Gemini AI preferences
         val geminiEnabled = TranslatePrefs.isGeminiEnabled(this)
         val savedKey = TranslatePrefs.getGeminiApiKey(this)
@@ -105,8 +126,33 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupListeners() {
+        // Auto-disable timeout selector (1m / 2m / 5m / Never)
+        binding.toggleAutoDisableTimeout.addOnButtonCheckedListener { _, checkedId, isChecked ->
+            if (!isChecked) return@addOnButtonCheckedListener
+            val minutes = when (checkedId) {
+                R.id.btnTimeout1Min -> 1
+                R.id.btnTimeout5Min -> 5
+                R.id.btnTimeoutNever -> 0
+                else -> 2
+            }
+            TranslatePrefs.setAutoDisableMinutes(this, minutes)
+            updateAccessibilitySmartNote(minutes)
+            TranslateAccessibilityService.onAutoDisableTimeoutChanged()
+        }
+
         binding.btnOpenAccessibility.setOnClickListener {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        }
+
+        // Instant manual disable button for Banking safety
+        binding.btnDisableAccessibilityNow.setOnClickListener {
+            val disabled = TranslateAccessibilityService.disableImmediately(this)
+            if (disabled) {
+                Toast.makeText(this, R.string.msg_disabled_manually, Toast.LENGTH_SHORT).show()
+                refreshAccessibilityStatus()
+            } else {
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
         }
 
         // Toggle Hybrid Gemini AI mode
@@ -163,6 +209,14 @@ class MainActivity : AppCompatActivity() {
             }
             TranslatePrefs.setDefaultTargetLanguage(this, selectedLang)
             requestTileRefresh()
+        }
+    }
+
+    private fun updateAccessibilitySmartNote(minutes: Int) {
+        binding.tvAccessibilitySmartNote.text = if (minutes > 0) {
+            getString(R.string.accessibility_smart_note_fmt, minutes)
+        } else {
+            getString(R.string.accessibility_smart_note_never)
         }
     }
 
@@ -308,6 +362,7 @@ class MainActivity : AppCompatActivity() {
             readyText = getString(R.string.status_enabled),
             pendingText = getString(R.string.status_disabled)
         )
+        binding.btnDisableAccessibilityNow.visibility = if (enabled) View.VISIBLE else View.GONE
     }
 
     private fun refreshModelStatus() {
