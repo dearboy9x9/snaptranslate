@@ -11,11 +11,20 @@ object TranslatePrefs {
     private const val KEY_GEMINI_API_KEY = "gemini_api_key"
     private const val KEY_PRICE_CONVERSION_ENABLED = "price_conversion_enabled"
     private const val KEY_CNY_TO_VND_RATE = "cny_to_vnd_rate"
+    private const val KEY_LAST_AI_ERROR = "last_ai_error"
 
     const val DEFAULT_CNY_TO_VND_RATE = 4000
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    /**
+     * Strips leading/trailing spaces, accidental line breaks, and whitespace from pasted API keys.
+     */
+    fun sanitizeApiKey(raw: String?): String {
+        if (raw.isNullOrEmpty()) return ""
+        return raw.trim().filterNot { it.isWhitespace() }
+    }
 
     fun getDefaultTargetLanguage(context: Context): String {
         val saved = prefs(context).getString(KEY_DEFAULT_TARGET_LANG, TranslateLanguage.VIETNAMESE)
@@ -47,11 +56,11 @@ object TranslatePrefs {
     }
 
     fun getGeminiApiKey(context: Context): String =
-        prefs(context).getString(KEY_GEMINI_API_KEY, "")?.trim().orEmpty()
+        sanitizeApiKey(prefs(context).getString(KEY_GEMINI_API_KEY, ""))
 
     fun setGeminiApiKey(context: Context, apiKey: String) {
         prefs(context).edit()
-            .putString(KEY_GEMINI_API_KEY, apiKey.trim())
+            .putString(KEY_GEMINI_API_KEY, sanitizeApiKey(apiKey))
             .apply()
     }
 
@@ -73,6 +82,21 @@ object TranslatePrefs {
         val validRate = if (rate > 0) rate else DEFAULT_CNY_TO_VND_RATE
         prefs(context).edit()
             .putInt(KEY_CNY_TO_VND_RATE, validRate)
+            .apply()
+    }
+
+    fun getLastAiError(context: Context): String =
+        prefs(context).getString(KEY_LAST_AI_ERROR, "")?.trim().orEmpty()
+
+    fun setLastAiError(context: Context, detail: String) {
+        prefs(context).edit()
+            .putString(KEY_LAST_AI_ERROR, detail.trim())
+            .apply()
+    }
+
+    fun clearLastAiError(context: Context) {
+        prefs(context).edit()
+            .remove(KEY_LAST_AI_ERROR)
             .apply()
     }
 }

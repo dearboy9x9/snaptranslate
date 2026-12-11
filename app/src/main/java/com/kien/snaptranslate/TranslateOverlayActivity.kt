@@ -32,7 +32,7 @@ import kotlinx.coroutines.launch
 
 /**
  * Edge-to-Edge fullscreen overlay displaying the RAM screenshot and Google Translate-style
- * translations (Hybrid Gemini AI + Auto-Fallback Offline).
+ * translations (Hybrid Gemini AI + Auto-Fallback Offline with transparent error banners).
  * Swiping Back recycles the Bitmap and exits with zero transition animation.
  */
 class TranslateOverlayActivity : AppCompatActivity() {
@@ -153,6 +153,11 @@ class TranslateOverlayActivity : AppCompatActivity() {
                 else -> false
             }
         }
+
+        // Allow tapping the bottom status pill to dismiss it early
+        binding.tvOverlayStatus.setOnClickListener {
+            hideStatusMessage()
+        }
     }
 
     private fun setupBackGesture() {
@@ -225,7 +230,7 @@ class TranslateOverlayActivity : AppCompatActivity() {
                     return@launch
                 }
 
-                // 2. Run Hybrid engine (Gemini 2.5 Flash-Lite with 5s timeout -> auto-fallback ML Kit Offline)
+                // 2. Run Hybrid engine (Gemini with 10s/15s timeout + 404 model fallback -> ML Kit Offline)
                 val outcome = translatorEngine.translateHybrid(
                     context = applicationContext,
                     bitmap = bitmap,
@@ -239,8 +244,12 @@ class TranslateOverlayActivity : AppCompatActivity() {
                 applyTranslationOutcome(outcome)
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
-                showStatusMessage(getString(R.string.msg_translate_error), autoHideMs = 0L)
+            } catch (e: Exception) {
+                val detail = e.message?.take(60) ?: e.javaClass.simpleName
+                showStatusMessage(
+                    "${getString(R.string.msg_translate_error)} ($detail)",
+                    autoHideMs = ERROR_BADGE_AUTO_HIDE_MS
+                )
             } finally {
                 binding.progressTranslating.visibility = View.GONE
             }
@@ -250,7 +259,13 @@ class TranslateOverlayActivity : AppCompatActivity() {
     private fun applyTranslationOutcome(outcome: HybridTranslationOutcome) {
         if (outcome.missingOfflineModels) {
             binding.translatedImageView.setTranslatedBlocks(emptyList())
-            showStatusMessage(getString(R.string.msg_models_not_downloaded), autoHideMs = 0L)
+            val reasonPrefix = outcome.fallbackReason?.takeIf { outcome.isFallbackError }
+            val message = if (reasonPrefix != null) {
+                "$reasonPrefix\n${getString(R.string.msg_models_not_downloaded)}"
+            } else {
+                getString(R.string.msg_models_not_downloaded)
+            }
+            showStatusMessage(message, autoHideMs = 0L)
             return
         }
 
@@ -260,10 +275,13 @@ class TranslateOverlayActivity : AppCompatActivity() {
                 showStatusMessage(getString(R.string.msg_no_chinese_found), autoHideMs = 0L)
             }
             outcome.mode == TranslationEngineMode.OFFLINE_MLKIT -> {
-                showStatusMessage(
-                    getString(R.string.msg_using_offline_mode),
-                    autoHideMs = OFFLINE_BADGE_AUTO_HIDE_MS
-                )
+                val bannerText = outcome.fallbackReason ?: getString(R.string.msg_using_offline_mode)
+                val duration = if (outcome.isFallbackError) {
+                    ERROR_BADGE_AUTO_HIDE_MS
+                } else {
+                    OFFLINE_BADGE_AUTO_HIDE_MS
+                }
+                showStatusMessage(bannerText, autoHideMs = duration)
             }
             else -> {
                 hideStatusMessage()
@@ -319,5 +337,6 @@ class TranslateOverlayActivity : AppCompatActivity() {
 
     companion object {
         private const val OFFLINE_BADGE_AUTO_HIDE_MS = 2500L
+        private const val ERROR_BADGE_AUTO_HIDE_MS = 5500L
     }
 }

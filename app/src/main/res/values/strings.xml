@@ -21,14 +21,21 @@
 
     <!-- MainActivity: Section 2 - Hybrid Gemini AI -->
     <string name="section_ai_title">2. Chế độ dịch AI (Gemini)</string>
-    <string name="section_ai_desc">OCR chạy 100% offline trên máy, chỉ gửi văn bản cho Gemini hiểu ngữ cảnh TMĐT và tự lùi về Offline nếu mất mạng hoặc quá 5 giây.</string>
+    <string name="section_ai_desc">OCR chạy 100% offline trên máy, chỉ gửi văn bản cho Gemini hiểu ngữ cảnh TMĐT và tự lùi về Offline kèm mã lỗi nếu có sự cố.</string>
     <string name="switch_gemini_ai">Dịch AI Thông minh (Gemini)</string>
     <string name="hint_gemini_api_key">Gemini API Key</string>
     <string name="btn_save_key">Lưu Key</string>
+    <string name="btn_test_key">Test Key</string>
+    <string name="btn_testing_key">Đang thử…</string>
     <string name="status_key_saved">Đã lưu Key</string>
     <string name="status_key_empty">Chưa có Key</string>
     <string name="msg_api_key_saved">Đã lưu Gemini API Key.</string>
     <string name="msg_api_key_cleared">Đã xóa API Key (sẽ tự dùng dịch Offline).</string>
+    <string name="test_key_empty">❌ Lỗi: Vui lòng nhập Gemini API Key trước khi kiểm tra.</string>
+    <string name="test_key_running">⏳ Đang gửi câu thử \"4U空拍 包邮 ¥199\" tới Gemini…</string>
+    <string name="test_key_success_fmt">✅ Kết nối AI thành công! (%1$dms · %2$s)\nBản dịch thử: %3$s</string>
+    <string name="test_key_error_fmt">❌ Lỗi: %1$s</string>
+    <string name="last_ai_error_fmt">⚠️ Lỗi AI gần nhất: %1$s</string>
 
     <!-- MainActivity: Section 3 - CNY to VND Conversion -->
     <string name="section_price_title">3. Quy đổi giá Tệ (¥) → VNĐ</string>

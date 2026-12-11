@@ -23,6 +23,9 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 data class OcrBlock(
     val boundingBox: Rect,
@@ -45,15 +48,19 @@ enum class TranslationEngineMode {
 data class HybridTranslationOutcome(
     val blocks: List<TranslatedBlock>,
     val mode: TranslationEngineMode,
+    val fallbackReason: String? = null,
+    val isFallbackError: Boolean = false,
     val missingOfflineModels: Boolean = false
 )
 
 /**
  * Hybrid translation engine:
  * - Always runs ML Kit Chinese OCR 100% offline on device (never uploads images).
- * - Uses Gemini 2.5 Flash-Lite JSON batch translation when enabled + API Key + network available (5s timeout).
- * - Automatically falls back to offline ML Kit Translate on timeout, error, offline state, or disabled AI mode.
- * - Supports CNY (¥/￥/元) -> VNĐ price conversion in both Gemini AI and Offline modes.
+ * - Uses Gemini 2.5 Flash-Lite (with automatic 404 fallback to gemini-2.5-flash)
+ *   when enabled + API Key + network available (10s connect / 15s read timeout).
+ * - If Gemini skips any individual block id, falls back only for that block instead of failing the screen.
+ * - On full API failure, falls back to offline ML Kit Translate while surfacing the exact error reason
+ *   and recording the detailed error in SharedPreferences.
  */
 class ScreenTranslatorEngine {
 
@@ -100,7 +107,7 @@ class ScreenTranslatorEngine {
 
     /**
      * Hybrid translation entrypoint: attempts Gemini AI batch translation first (when configured),
-     * then automatically falls back to ML Kit Offline Translate on any failure/timeout.
+     * then automatically falls back to ML Kit Offline Translate with an explicit error reason.
      */
     suspend fun translateHybrid(
         context: Context,
@@ -121,41 +128,93 @@ class ScreenTranslatorEngine {
             targetLanguage == TranslateLanguage.VIETNAMESE
         val cnyRate = TranslatePrefs.getCnyToVndRate(context)
 
-        // 1. Try Gemini AI if user enabled AI mode, provided API key, and device has network
-        if (geminiEnabled && apiKey.isNotBlank() && hasInternetConnection(context)) {
-            try {
-                val translatedMap = geminiClient.translateBatch(
-                    apiKey = apiKey,
-                    ocrBlocks = ocrBlocks,
-                    targetLanguage = targetLanguage,
-                    convertPricesToVnd = convertPrices,
-                    cnyToVndRate = cnyRate
-                )
-                val renderedBlocks = ocrBlocks.mapIndexed { index, block ->
-                    val aiText = translatedMap[index]?.takeIf { it.isNotBlank() } ?: block.text
-                    val finalText = if (convertPrices) {
-                        PriceConverter.annotateVndPrices(aiText, cnyRate)
-                    } else {
-                        aiText
+        var fallbackBannerReason: String? = null
+        var isRealApiError = false
+
+        when {
+            !geminiEnabled -> {
+                fallbackBannerReason = "Đang dùng dịch Offline"
+            }
+            apiKey.isBlank() -> {
+                fallbackBannerReason = "Offline (Chưa nhập Gemini API Key)"
+                isRealApiError = true
+            }
+            !hasInternetConnection(context) -> {
+                fallbackBannerReason = "Offline (Không có kết nối mạng)"
+                isRealApiError = true
+                recordAiError(context, "Không có kết nối mạng (activeNetwork không có INTERNET)")
+            }
+            else -> {
+                try {
+                    val batchResult = geminiClient.translateBatch(
+                        apiKey = apiKey,
+                        ocrBlocks = ocrBlocks,
+                        targetLanguage = targetLanguage,
+                        convertPricesToVnd = convertPrices,
+                        cnyToVndRate = cnyRate
+                    )
+                    TranslatePrefs.clearLastAiError(context)
+
+                    val translatedMap = batchResult.translations
+                    val hasMissingIds = ocrBlocks.indices.any { idx ->
+                        translatedMap[idx].isNullOrBlank()
                     }
-                    buildTranslatedBlock(bitmap, block, finalText)
+                    val offlinePairReady = if (hasMissingIds) {
+                        ModelManagerHelper.isPairDownloaded(targetLanguage)
+                    } else {
+                        false
+                    }
+                    val fallbackTranslator = if (offlinePairReady) {
+                        getOrCreateTranslator(targetLanguage)
+                    } else {
+                        null
+                    }
+
+                    // Per-block assembly: keep all Gemini translations; only fall back individually for omitted ids
+                    val renderedBlocks = coroutineScope {
+                        ocrBlocks.mapIndexed { index, block ->
+                            async {
+                                val aiText = translatedMap[index]?.takeIf { it.isNotBlank() }
+                                val resolvedText = aiText ?: translateSingleBlockFallback(
+                                    block = block,
+                                    translator = fallbackTranslator
+                                )
+                                val finalText = if (convertPrices) {
+                                    PriceConverter.annotateVndPrices(resolvedText, cnyRate)
+                                } else {
+                                    resolvedText
+                                }
+                                buildTranslatedBlock(bitmap, block, finalText)
+                            }
+                        }.awaitAll()
+                    }
+
+                    return@withContext HybridTranslationOutcome(
+                        blocks = renderedBlocks,
+                        mode = TranslationEngineMode.GEMINI_AI
+                    )
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: GeminiApiException) {
+                    fallbackBannerReason = e.shortBannerReason
+                    isRealApiError = true
+                    recordAiError(context, e.detailedError)
+                } catch (e: Exception) {
+                    val msg = e.message ?: e.javaClass.simpleName
+                    fallbackBannerReason = "Offline (Lỗi: ${msg.take(45)})"
+                    isRealApiError = true
+                    recordAiError(context, "${e.javaClass.simpleName}: $msg")
                 }
-                return@withContext HybridTranslationOutcome(
-                    blocks = renderedBlocks,
-                    mode = TranslationEngineMode.GEMINI_AI
-                )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                // Auto-fallback silently to Offline ML Kit below
             }
         }
 
-        // 2. Offline ML Kit Translate fallback
+        // Offline ML Kit Translate fallback
         if (!ModelManagerHelper.isPairDownloaded(targetLanguage)) {
             return@withContext HybridTranslationOutcome(
                 blocks = emptyList(),
                 mode = TranslationEngineMode.OFFLINE_MLKIT,
+                fallbackReason = fallbackBannerReason,
+                isFallbackError = isRealApiError,
                 missingOfflineModels = true
             )
         }
@@ -169,8 +228,22 @@ class ScreenTranslatorEngine {
         )
         HybridTranslationOutcome(
             blocks = offlineBlocks,
-            mode = TranslationEngineMode.OFFLINE_MLKIT
+            mode = TranslationEngineMode.OFFLINE_MLKIT,
+            fallbackReason = fallbackBannerReason,
+            isFallbackError = isRealApiError
         )
+    }
+
+    private suspend fun translateSingleBlockFallback(
+        block: OcrBlock,
+        translator: Translator?
+    ): String {
+        if (translator == null || !containsChinese(block.text)) return block.text
+        return try {
+            translator.translate(block.text).await().trim().ifBlank { block.text }
+        } catch (_: Exception) {
+            block.text
+        }
     }
 
     /**
@@ -227,13 +300,21 @@ class ScreenTranslatorEngine {
         )
     }
 
+    /**
+     * Checks NET_CAPABILITY_INTERNET without requiring NET_CAPABILITY_VALIDATED
+     * so devices using VPN, custom DNS, or OEM ROMs don't falsely drop to Offline.
+     */
     private fun hasInternetConnection(context: Context): Boolean {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             ?: return false
         val network = cm.activeNetwork ?: return false
         val caps = cm.getNetworkCapabilities(network) ?: return false
-        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
+
+    private fun recordAiError(context: Context, detail: String) {
+        val time = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+        TranslatePrefs.setLastAiError(context, "[$time] $detail")
     }
 
     fun close() {

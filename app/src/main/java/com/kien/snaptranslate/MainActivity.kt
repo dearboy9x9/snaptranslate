@@ -19,6 +19,8 @@ import androidx.lifecycle.lifecycleScope
 import com.google.mlkit.nl.translate.TranslateLanguage
 import com.kien.snaptranslate.data.TranslatePrefs
 import com.kien.snaptranslate.databinding.ActivityMainBinding
+import com.kien.snaptranslate.ml.GeminiApiException
+import com.kien.snaptranslate.ml.GeminiTranslatorClient
 import com.kien.snaptranslate.ml.ModelManagerHelper
 import com.kien.snaptranslate.ml.OfflineModelStatus
 import com.kien.snaptranslate.ml.PriceConverter
@@ -27,14 +29,16 @@ import com.kien.snaptranslate.service.TranslateTileService
 import kotlinx.coroutines.launch
 
 /**
- * Minimalist Vietnamese setup screen for permissions, Hybrid Gemini AI mode & API Key,
+ * Minimalist Vietnamese setup screen for permissions, Hybrid Gemini AI mode, API Key & Test Key,
  * CNY-to-VND price conversion, offline fallback language packs, default language,
  * and Control Center Quick Settings Tile instructions.
  */
 class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
+    private val geminiClient = GeminiTranslatorClient()
     private var isDownloadingModels = false
+    private var isTestingApiKey = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -52,6 +56,7 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         refreshAccessibilityStatus()
         refreshModelStatus()
+        refreshLastAiErrorIfIdle()
         requestTileRefresh()
     }
 
@@ -110,14 +115,22 @@ class MainActivity : AppCompatActivity() {
             updateGeminiInputEnabled(isChecked)
         }
 
-        // Save Gemini API Key
+        // Save sanitized Gemini API Key
         binding.btnSaveApiKey.setOnClickListener {
-            val key = binding.etGeminiApiKey.text?.toString()?.trim().orEmpty()
-            TranslatePrefs.setGeminiApiKey(this, key)
-            updateApiKeyBadge(key.isNotEmpty())
-            val msgRes = if (key.isNotEmpty()) R.string.msg_api_key_saved else R.string.msg_api_key_cleared
+            val cleanKey = TranslatePrefs.sanitizeApiKey(binding.etGeminiApiKey.text?.toString())
+            binding.etGeminiApiKey.setText(cleanKey)
+            TranslatePrefs.setGeminiApiKey(this, cleanKey)
+            updateApiKeyBadge(cleanKey.isNotEmpty())
+            val msgRes = if (cleanKey.isNotEmpty()) R.string.msg_api_key_saved else R.string.msg_api_key_cleared
             Toast.makeText(this, msgRes, Toast.LENGTH_SHORT).show()
             binding.etGeminiApiKey.clearFocus()
+        }
+
+        // Test Gemini API connection with sample "4U空拍 包邮 ¥199"
+        binding.btnTestApiKey.setOnClickListener {
+            if (!isTestingApiKey) {
+                runApiKeyConnectionTest()
+            }
         }
 
         // Toggle CNY -> VND price conversion
@@ -153,9 +166,118 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun runApiKeyConnectionTest() {
+        val rawInput = binding.etGeminiApiKey.text?.toString()
+        val cleanKey = TranslatePrefs.sanitizeApiKey(rawInput).ifEmpty {
+            TranslatePrefs.getGeminiApiKey(this)
+        }
+
+        if (cleanKey.isEmpty()) {
+            showTestKeyBox(
+                text = getString(R.string.test_key_empty),
+                bgColorRes = R.color.status_error_bg,
+                textColorRes = R.color.status_error_text
+            )
+            return
+        }
+
+        // Reflect sanitized key cleanly in input and save it so subsequent overlay uses the verified key
+        binding.etGeminiApiKey.setText(cleanKey)
+        TranslatePrefs.setGeminiApiKey(this, cleanKey)
+        updateApiKeyBadge(true)
+        binding.etGeminiApiKey.clearFocus()
+
+        isTestingApiKey = true
+        binding.btnTestApiKey.isEnabled = false
+        binding.btnTestApiKey.setText(R.string.btn_testing_key)
+        showTestKeyBox(
+            text = getString(R.string.test_key_running),
+            bgColorRes = R.color.brand_primary_container,
+            textColorRes = R.color.brand_primary_dark
+        )
+
+        val targetLang = TranslatePrefs.getDefaultTargetLanguage(this)
+        val convertPrices = TranslatePrefs.isPriceConversionEnabled(this) &&
+            targetLang == TranslateLanguage.VIETNAMESE
+        val cnyRate = TranslatePrefs.getCnyToVndRate(this)
+
+        lifecycleScope.launch {
+            try {
+                val result = geminiClient.testConnection(
+                    apiKey = cleanKey,
+                    targetLanguage = targetLang,
+                    convertPricesToVnd = convertPrices,
+                    cnyToVndRate = cnyRate
+                )
+                val rawTranslated = result.translations[0].orEmpty()
+                val finalTranslated = if (convertPrices) {
+                    PriceConverter.annotateVndPrices(rawTranslated, cnyRate)
+                } else {
+                    rawTranslated
+                }
+                TranslatePrefs.clearLastAiError(this@MainActivity)
+                showTestKeyBox(
+                    text = getString(
+                        R.string.test_key_success_fmt,
+                        result.elapsedMs,
+                        result.modelUsed,
+                        finalTranslated
+                    ),
+                    bgColorRes = R.color.status_ok_bg,
+                    textColorRes = R.color.status_ok_text
+                )
+            } catch (e: GeminiApiException) {
+                val detail = if (e.httpCode != null) {
+                    "[HTTP ${e.httpCode}] ${e.serverMessage}"
+                } else {
+                    e.detailedError
+                }
+                TranslatePrefs.setLastAiError(this@MainActivity, detail)
+                showTestKeyBox(
+                    text = getString(R.string.test_key_error_fmt, detail),
+                    bgColorRes = R.color.status_error_bg,
+                    textColorRes = R.color.status_error_text
+                )
+            } catch (e: Exception) {
+                val detail = "${e.javaClass.simpleName}: ${e.message ?: "Không rõ lỗi"}"
+                TranslatePrefs.setLastAiError(this@MainActivity, detail)
+                showTestKeyBox(
+                    text = getString(R.string.test_key_error_fmt, detail),
+                    bgColorRes = R.color.status_error_bg,
+                    textColorRes = R.color.status_error_text
+                )
+            } finally {
+                isTestingApiKey = false
+                binding.btnTestApiKey.setText(R.string.btn_test_key)
+                binding.btnTestApiKey.isEnabled = binding.switchGeminiAi.isChecked
+            }
+        }
+    }
+
+    private fun refreshLastAiErrorIfIdle() {
+        if (isTestingApiKey) return
+        val lastErr = TranslatePrefs.getLastAiError(this)
+        if (lastErr.isNotEmpty()) {
+            showTestKeyBox(
+                text = getString(R.string.last_ai_error_fmt, lastErr),
+                bgColorRes = R.color.status_error_bg,
+                textColorRes = R.color.status_error_text
+            )
+        }
+    }
+
+    private fun showTestKeyBox(text: String, bgColorRes: Int, textColorRes: Int) {
+        binding.tvTestKeyResult.text = text
+        binding.tvTestKeyResult.backgroundTintList =
+            ColorStateList.valueOf(ContextCompat.getColor(this, bgColorRes))
+        binding.tvTestKeyResult.setTextColor(ContextCompat.getColor(this, textColorRes))
+        binding.tvTestKeyResult.visibility = View.VISIBLE
+    }
+
     private fun updateGeminiInputEnabled(enabled: Boolean) {
         binding.tilGeminiApiKey.isEnabled = enabled
         binding.btnSaveApiKey.isEnabled = enabled
+        binding.btnTestApiKey.isEnabled = enabled && !isTestingApiKey
     }
 
     private fun updateApiKeyBadge(hasKey: Boolean) {
