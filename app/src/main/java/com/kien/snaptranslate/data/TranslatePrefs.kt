@@ -13,9 +13,13 @@ object TranslatePrefs {
     private const val KEY_CNY_TO_VND_RATE = "cny_to_vnd_rate"
     private const val KEY_LAST_AI_ERROR = "last_ai_error"
     private const val KEY_CAPTURE_TIMEOUT_MINUTES = "capture_timeout_minutes"
+    private const val KEY_CAPTURE_DELAY_MS = "capture_delay_ms"
 
     const val DEFAULT_CNY_TO_VND_RATE = 4000
     const val DEFAULT_CAPTURE_TIMEOUT_MINUTES = 5
+    const val DEFAULT_CAPTURE_DELAY_MS = 600
+    const val MIN_CAPTURE_DELAY_MS = 300
+    const val MAX_CAPTURE_DELAY_MS = 1000
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -102,6 +106,22 @@ object TranslatePrefs {
         val valid = if (minutes in setOf(2, 5, 10)) minutes else DEFAULT_CAPTURE_TIMEOUT_MINUTES
         prefs(context).edit()
             .putInt(KEY_CAPTURE_TIMEOUT_MINUTES, valid)
+            .apply()
+    }
+
+    /**
+     * Delay (ms) after collapsing Control Center before flushing old buffered frames and capturing.
+     * Range: 300..1000 ms (50ms step), default: 600 ms.
+     */
+    fun getCaptureDelayMs(context: Context): Int {
+        val saved = prefs(context).getInt(KEY_CAPTURE_DELAY_MS, DEFAULT_CAPTURE_DELAY_MS)
+        return saved.coerceIn(MIN_CAPTURE_DELAY_MS, MAX_CAPTURE_DELAY_MS)
+    }
+
+    fun setCaptureDelayMs(context: Context, delayMs: Int) {
+        val clamped = delayMs.coerceIn(MIN_CAPTURE_DELAY_MS, MAX_CAPTURE_DELAY_MS)
+        prefs(context).edit()
+            .putInt(KEY_CAPTURE_DELAY_MS, clamped)
             .apply()
     }
 

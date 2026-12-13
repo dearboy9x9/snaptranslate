@@ -85,6 +85,13 @@ class MainActivity : AppCompatActivity() {
         binding.toggleCaptureTimeout.check(timeoutBtnId)
         updateCaptureDescription(savedTimeout)
 
+        // Capture delay after Control Center dismiss (300..1000ms, step 50ms, default 600ms)
+        val savedDelayMs = TranslatePrefs.getCaptureDelayMs(this)
+        val snappedDelayMs = ((savedDelayMs + 25) / 50 * 50)
+            .coerceIn(TranslatePrefs.MIN_CAPTURE_DELAY_MS, TranslatePrefs.MAX_CAPTURE_DELAY_MS)
+        binding.sliderCaptureDelay.value = snappedDelayMs.toFloat()
+        updateCaptureDelayLabel(snappedDelayMs)
+
         // Hybrid Gemini AI preferences
         val geminiEnabled = TranslatePrefs.isGeminiEnabled(this)
         val savedKey = TranslatePrefs.getGeminiApiKey(this)
@@ -123,6 +130,13 @@ class MainActivity : AppCompatActivity() {
             TranslatePrefs.setCaptureTimeoutMinutes(this, minutes)
             updateCaptureDescription(minutes)
             ScreenCaptureService.onTimeoutPreferenceChanged()
+        }
+
+        // Capture delay slider (auto-saves immediately)
+        binding.sliderCaptureDelay.addOnChangeListener { _, value, _ ->
+            val delayMs = value.toInt()
+            TranslatePrefs.setCaptureDelayMs(this, delayMs)
+            updateCaptureDelayLabel(delayMs)
         }
 
         // Toggle Hybrid Gemini AI mode
@@ -184,6 +198,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateCaptureDescription(minutes: Int) {
         binding.tvCaptureDesc.text = getString(R.string.section_capture_desc_fmt, minutes)
+    }
+
+    private fun updateCaptureDelayLabel(delayMs: Int) {
+        binding.tvCaptureDelayLabel.text = getString(R.string.label_capture_delay_fmt, delayMs)
     }
 
     private fun runApiKeyConnectionTest() {

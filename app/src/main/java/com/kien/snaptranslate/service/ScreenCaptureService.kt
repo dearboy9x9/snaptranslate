@@ -40,12 +40,21 @@ import java.util.concurrent.atomic.AtomicBoolean
  * - Keeps ONE MediaProjection, ONE ImageReader (RGBA_8888, maxImages=2), and ONE VirtualDisplay alive
  *   for the whole session (never recreating them on the same projection token).
  * - While idle, drains incoming frames via acquireLatestImage()?.close() for near-zero CPU usage.
- * - On demand (requestCapture()), waits 350ms for Control Center / dialog fade-out, captures a single
- *   crisp frame into RAM (ScreenshotHolder), opens TranslateOverlayActivity, and resets the idle timer.
+ * - On demand (requestCapture()):
+ *   1. Waits captureDelayMs (default 600ms, configurable 300–1000ms) for Control Center blur to finish.
+ *   2. Explicitly flushes any stale Control Center blur frame via acquireLatestImage()?.close().
+ *   3. Waits an extra 80ms to capture a fresh post-flush frame (or arms pendingCapture with 1.5s timeout).
  * - Auto-shuts down cleanly after 5 minutes (configurable: 2/5/10 min) of inactivity, when the user taps
  *   "Tắt ngay" on the notification, or when Android revokes MediaProjection via Callback.onStop().
  */
 class ScreenCaptureService : Service() {
+
+    private enum class CapturePhase {
+        IDLE,
+        WAITING_DISMISS,    // Waiting captureDelayMs while Control Center blur animates away
+        POST_FLUSH_WAIT,    // 80ms fresh window strictly after flushing old buffered frames
+        PENDING_NEXT_FRAME  // Waiting up to 1.5s for next rendered frame if none arrived in 80ms
+    }
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val isShuttingDown = AtomicBoolean(false)
@@ -60,12 +69,13 @@ class ScreenCaptureService : Service() {
     private var captureHeight: Int = 0
 
     // Accessed strictly on captureHandler thread to eliminate race conditions:
-    private var isPreparingCapture: Boolean = false
-    private var pendingCapture: Boolean = false
-    private var stagedImage: Image? = null
+    private var capturePhase: CapturePhase = CapturePhase.IDLE
+    private var postFlushImage: Image? = null
+    private var staticFallbackImage: Image? = null
 
-    private var delayedCaptureRunnable: Runnable? = null
-    private var captureWaitTimeoutRunnable: Runnable? = null
+    private var flushStepRunnable: Runnable? = null
+    private var postFlushGrabRunnable: Runnable? = null
+    private var pendingFrameTimeoutRunnable: Runnable? = null
     private var idleAutoStopRunnable: Runnable? = null
 
     private val projectionCallback = object : MediaProjection.Callback() {
@@ -106,7 +116,7 @@ class ScreenCaptureService : Service() {
             return START_NOT_STICKY
         }
 
-        // If an old session somehow existed, tear down its resources cleanly before starting the new token
+        // Tear down any previous session cleanly before binding the new projection token
         releaseCaptureResourcesOnly()
         isShuttingDown.set(false)
 
@@ -120,7 +130,7 @@ class ScreenCaptureService : Service() {
         isSessionActive = true
         resetIdleAutoStopTimer()
 
-        // Capture the first screenshot right after the consent dialog finishes fading out (350ms)
+        // Capture the first screenshot after the configured delay + buffer flush
         requestCaptureInternal()
 
         return START_NOT_STICKY
@@ -165,24 +175,32 @@ class ScreenCaptureService : Service() {
                 return@setOnImageAvailableListener
             }
 
-            when {
-                pendingCapture -> {
-                    val img = safeAcquireLatest(r) ?: return@setOnImageAvailableListener
-                    pendingCapture = false
-                    clearStagedImage()
-                    cancelCaptureWaitTimeout()
-                    deliverCapturedImage(img)
-                }
-                isPreparingCapture -> {
-                    // During the 350ms fade-out wait, keep only the single newest frame (freeing the
-                    // previous slot first so ImageReader(maxImages=2) never stalls at 60-120Hz).
-                    // If the screen becomes completely static right before 350ms, this frame is ready.
-                    clearStagedImage()
-                    stagedImage = safeAcquireLatest(r)
-                }
-                else -> {
+            when (capturePhase) {
+                CapturePhase.IDLE -> {
                     // Idle mode: drain immediately to prevent buffer stalls with ~0% CPU usage
                     safeDrainImage(r)
+                }
+                CapturePhase.WAITING_DISMISS -> {
+                    // Keep only the single newest image as a last-resort static-screen fallback
+                    // (always closing the previous one first so ImageReader never stalls).
+                    // It will ONLY be used if zero frames arrive after the flush + pending wait.
+                    clearStaticFallbackImage()
+                    staticFallbackImage = safeAcquireLatest(r)
+                }
+                CapturePhase.POST_FLUSH_WAIT -> {
+                    // Fresh frame strictly AFTER the captureDelayMs flush: discard any pre-flush image
+                    clearStaticFallbackImage()
+                    clearPostFlushImage()
+                    postFlushImage = safeAcquireLatest(r)
+                }
+                CapturePhase.PENDING_NEXT_FRAME -> {
+                    // Brand-new frame arrived while waiting: discard any pre-flush image and capture
+                    clearStaticFallbackImage()
+                    clearPostFlushImage()
+                    val freshImg = safeAcquireLatest(r) ?: return@setOnImageAvailableListener
+                    capturePhase = CapturePhase.IDLE
+                    cancelPendingFrameTimeout()
+                    deliverCapturedImage(freshImg)
                 }
             }
         }, bgHandler)
@@ -205,72 +223,111 @@ class ScreenCaptureService : Service() {
     }
 
     /**
-     * Requests a single on-demand screenshot from the live MediaProjection session.
-     * Resets the idle timeout, waits 350ms for Control Center / dialog fade-out, then grabs
-     * the latest frame (or waits up to 1.5s for the next frame if none is queued).
+     * On-demand capture sequence tuned for MagicOS / Android 14–17 Control Center blur:
+     * 1. Reset idle timer and wait captureDelayMs (default 600ms, configurable 300–1000ms).
+     * 2. Explicitly flush stale frames in ImageReader via acquireLatestImage()?.close().
+     * 3. Wait 80ms, then capture the fresh frame (or arm pendingCapture with 1.5s timeout).
      */
     fun requestCaptureInternal() {
         if (isShuttingDown.get() || !isSessionActive) return
 
         resetIdleAutoStopTimer()
-        cancelDelayedCapture()
-        cancelCaptureWaitTimeout()
+        cancelCaptureTimers()
 
+        val captureDelayMs = TranslatePrefs.getCaptureDelayMs(this).toLong()
         val bgHandler = captureHandler ?: return
+
         bgHandler.post {
-            pendingCapture = false
-            isPreparingCapture = true
-            clearStagedImage()
+            capturePhase = CapturePhase.WAITING_DISMISS
+            clearPostFlushImage()
+            clearStaticFallbackImage()
             imageReader?.let { safeDrainImage(it) }
         }
 
-        val captureTrigger = Runnable {
-            delayedCaptureRunnable = null
+        // Step 1 -> Step 2: After captureDelayMs, flush stale buffered frames and wait 80ms
+        val flushStep = Runnable {
+            flushStepRunnable = null
             if (isShuttingDown.get()) return@Runnable
             bgHandler.post {
-                grabFrameAfterDelay()
+                flushStaleBufferAndWaitPostFlush()
             }
         }
-        delayedCaptureRunnable = captureTrigger
-        mainHandler.postDelayed(captureTrigger, DISMISS_ANIMATION_DELAY_MS)
+        flushStepRunnable = flushStep
+        mainHandler.postDelayed(flushStep, captureDelayMs)
     }
 
-    private fun grabFrameAfterDelay() {
+    private fun flushStaleBufferAndWaitPostFlush() {
         if (isShuttingDown.get()) return
         val reader = imageReader ?: return
 
-        isPreparingCapture = false
+        // Step 2: Explicitly flush any leftover Control Center blur frame in ImageReader
+        safeDrainImage(reader)
+        clearPostFlushImage()
+        capturePhase = CapturePhase.POST_FLUSH_WAIT
 
-        // 1. Prefer a brand-new frame directly from ImageReader if available right at 350ms
-        val freshImage = safeAcquireLatest(reader)
-        if (freshImage != null) {
-            clearStagedImage()
-            deliverCapturedImage(freshImage)
-            return
-        }
-
-        // 2. Otherwise use the latest clean frame staged right as Control Center finished collapsing
-        val staged = stagedImage
-        if (staged != null) {
-            stagedImage = null
-            deliverCapturedImage(staged)
-            return
-        }
-
-        // 3. If no frame arrived at all during the 350ms window (static screen), arm pendingCapture
-        //    with a 1.5-second safety timeout to capture the very next rendered frame.
-        pendingCapture = true
-        val timeout = Runnable {
-            captureWaitTimeoutRunnable = null
+        // Step 3: Wait 80ms for a clean post-flush frame before reading
+        val grabStep = Runnable {
+            postFlushGrabRunnable = null
+            if (isShuttingDown.get()) return@Runnable
             captureHandler?.post {
-                if (pendingCapture) {
-                    pendingCapture = false
-                    mainHandler.post { showFailureToast() }
+                grabFreshFrameOrArmPending()
+            }
+        }
+        postFlushGrabRunnable = grabStep
+        mainHandler.postDelayed(grabStep, POST_FLUSH_WAIT_MS)
+    }
+
+    private fun grabFreshFrameOrArmPending() {
+        if (isShuttingDown.get()) return
+        val reader = imageReader ?: return
+
+        // 1. Try grabbing a brand-new frame right now
+        val freshNow = safeAcquireLatest(reader)
+        if (freshNow != null) {
+            capturePhase = CapturePhase.IDLE
+            clearPostFlushImage()
+            clearStaticFallbackImage()
+            deliverCapturedImage(freshNow)
+            return
+        }
+
+        // 2. Otherwise use a fresh frame captured during the 80ms post-flush window
+        val postFlush = postFlushImage
+        if (postFlush != null) {
+            postFlushImage = null
+            capturePhase = CapturePhase.IDLE
+            clearStaticFallbackImage()
+            deliverCapturedImage(postFlush)
+            return
+        }
+
+        // 3. No frame arrived in the 80ms window (screen may be static):
+        //    Arm PENDING_NEXT_FRAME with a safety timeout (1.5s if no fallback, or 350ms if static
+        //    fallback image from the end of captureDelayMs is available so static pages stay snappy).
+        capturePhase = CapturePhase.PENDING_NEXT_FRAME
+        val waitMs = if (staticFallbackImage != null) {
+            STATIC_FALLBACK_WAIT_MS
+        } else {
+            PENDING_FRAME_TIMEOUT_MS
+        }
+
+        val timeout = Runnable {
+            pendingFrameTimeoutRunnable = null
+            captureHandler?.post {
+                if (capturePhase == CapturePhase.PENDING_NEXT_FRAME) {
+                    capturePhase = CapturePhase.IDLE
+                    val fallback = staticFallbackImage
+                    staticFallbackImage = null
+                    if (fallback != null) {
+                        deliverCapturedImage(fallback)
+                    } else {
+                        mainHandler.post { showFailureToast() }
+                    }
                 }
             }
         }
-        captureWaitTimeoutRunnable = timeout
-        mainHandler.postDelayed(timeout, PENDING_FRAME_TIMEOUT_MS)
+        pendingFrameTimeoutRunnable = timeout
+        mainHandler.postDelayed(timeout, waitMs)
     }
 
     private fun deliverCapturedImage(image: Image) {
@@ -373,8 +430,7 @@ class ScreenCaptureService : Service() {
 
         idleAutoStopRunnable?.let { mainHandler.removeCallbacks(it) }
         idleAutoStopRunnable = null
-        cancelDelayedCapture()
-        cancelCaptureWaitTimeout()
+        cancelCaptureTimers()
 
         releaseCaptureResourcesOnly()
         ScreenshotHolder.clear()
@@ -404,9 +460,9 @@ class ScreenCaptureService : Service() {
         captureHandler = null
 
         val cleanupMedia = {
-            isPreparingCapture = false
-            pendingCapture = false
-            clearStagedImage()
+            capturePhase = CapturePhase.IDLE
+            clearPostFlushImage()
+            clearStaticFallbackImage()
             readerToClose?.let { r ->
                 try {
                     r.setOnImageAvailableListener(null, null)
@@ -448,12 +504,20 @@ class ScreenCaptureService : Service() {
         }
     }
 
-    private fun clearStagedImage() {
+    private fun clearPostFlushImage() {
         try {
-            stagedImage?.close()
+            postFlushImage?.close()
         } catch (_: Exception) {
         }
-        stagedImage = null
+        postFlushImage = null
+    }
+
+    private fun clearStaticFallbackImage() {
+        try {
+            staticFallbackImage?.close()
+        } catch (_: Exception) {
+        }
+        staticFallbackImage = null
     }
 
     private fun safeAcquireLatest(reader: ImageReader): Image? = try {
@@ -469,14 +533,17 @@ class ScreenCaptureService : Service() {
         }
     }
 
-    private fun cancelDelayedCapture() {
-        delayedCaptureRunnable?.let { mainHandler.removeCallbacks(it) }
-        delayedCaptureRunnable = null
+    private fun cancelCaptureTimers() {
+        flushStepRunnable?.let { mainHandler.removeCallbacks(it) }
+        flushStepRunnable = null
+        postFlushGrabRunnable?.let { mainHandler.removeCallbacks(it) }
+        postFlushGrabRunnable = null
+        cancelPendingFrameTimeout()
     }
 
-    private fun cancelCaptureWaitTimeout() {
-        captureWaitTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
-        captureWaitTimeoutRunnable = null
+    private fun cancelPendingFrameTimeout() {
+        pendingFrameTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
+        pendingFrameTimeoutRunnable = null
     }
 
     override fun onDestroy() {
@@ -486,8 +553,7 @@ class ScreenCaptureService : Service() {
         }
         idleAutoStopRunnable?.let { mainHandler.removeCallbacks(it) }
         idleAutoStopRunnable = null
-        cancelDelayedCapture()
-        cancelCaptureWaitTimeout()
+        cancelCaptureTimers()
         releaseCaptureResourcesOnly()
         super.onDestroy()
     }
@@ -547,7 +613,8 @@ class ScreenCaptureService : Service() {
         private const val NOTIFICATION_ID = 4001
         private const val REQUEST_CODE_STOP_ACTION = 4002
         private const val VIRTUAL_DISPLAY_NAME = "SnapTranslateCapture"
-        private const val DISMISS_ANIMATION_DELAY_MS = 350L
+        private const val POST_FLUSH_WAIT_MS = 80L
+        private const val STATIC_FALLBACK_WAIT_MS = 350L
         private const val PENDING_FRAME_TIMEOUT_MS = 1500L
 
         private const val EXTRA_RESULT_CODE = "extra_result_code"

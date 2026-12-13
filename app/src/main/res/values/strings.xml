@@ -24,6 +24,8 @@
     <string name="capture_timeout_2_min">2 phút</string>
     <string name="capture_timeout_5_min">5 phút</string>
     <string name="capture_timeout_10_min">10 phút</string>
+    <string name="label_capture_delay_fmt">Độ trễ chụp sau khi đóng Control Center: %1$d ms</string>
+    <string name="hint_capture_delay">Tăng lên nếu ảnh dịch bị dính bóng mờ Control Center.</string>
     <string name="capture_guide_1">1. Kéo Control Center xuống → Bấm nút Dịch Nhanh.</string>
     <string name="capture_guide_2">2. Chọn Bắt đầu ở lần đầu; các lần sau dịch ngay 1 chạm.</string>
 
