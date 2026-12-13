@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -28,20 +29,26 @@ import androidx.core.content.IntentCompat
 import com.kien.snaptranslate.R
 import com.kien.snaptranslate.TranslateOverlayActivity
 import com.kien.snaptranslate.data.ScreenshotHolder
+import com.kien.snaptranslate.data.TranslatePrefs
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Ultra-fast single-frame MediaProjection ForegroundService (Android 14–17 compliant).
- * 1. Immediately enters foreground with FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION before calling getMediaProjection().
- * 2. Waits 350ms for the system permission dialog to fade away completely.
- * 3. Registers mandatory MediaProjection.Callback(), captures 1 RGBA_8888 frame into RAM (ScreenshotHolder),
- *    trims rowPadding, launches TranslateOverlayActivity, and releases/stops itself immediately.
+ * Persistent "Consent once, translate all session" MediaProjection ForegroundService (Android 14–17).
+ *
+ * Key Android 14–17 guarantees:
+ * - Calls startForeground(..., FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION) before getMediaProjection().
+ * - Keeps ONE MediaProjection, ONE ImageReader (RGBA_8888, maxImages=2), and ONE VirtualDisplay alive
+ *   for the whole session (never recreating them on the same projection token).
+ * - While idle, drains incoming frames via acquireLatestImage()?.close() for near-zero CPU usage.
+ * - On demand (requestCapture()), waits 350ms for Control Center / dialog fade-out, captures a single
+ *   crisp frame into RAM (ScreenshotHolder), opens TranslateOverlayActivity, and resets the idle timer.
+ * - Auto-shuts down cleanly after 5 minutes (configurable: 2/5/10 min) of inactivity, when the user taps
+ *   "Tắt ngay" on the notification, or when Android revokes MediaProjection via Callback.onStop().
  */
 class ScreenCaptureService : Service() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val frameCaptured = AtomicBoolean(false)
-    private val isStopping = AtomicBoolean(false)
+    private val isShuttingDown = AtomicBoolean(false)
 
     private var mediaProjection: MediaProjection? = null
     private var virtualDisplay: VirtualDisplay? = null
@@ -49,13 +56,22 @@ class ScreenCaptureService : Service() {
     private var captureThread: HandlerThread? = null
     private var captureHandler: Handler? = null
 
-    private var startCaptureRunnable: Runnable? = null
-    private var safetyTimeoutRunnable: Runnable? = null
+    private var captureWidth: Int = 0
+    private var captureHeight: Int = 0
+
+    // Accessed strictly on captureHandler thread to eliminate race conditions:
+    private var isPreparingCapture: Boolean = false
+    private var pendingCapture: Boolean = false
+    private var stagedImage: Image? = null
+
+    private var delayedCaptureRunnable: Runnable? = null
+    private var captureWaitTimeoutRunnable: Runnable? = null
+    private var idleAutoStopRunnable: Runnable? = null
 
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() {
-            if (!frameCaptured.get()) {
-                mainHandler.post { stopAndCleanup() }
+            mainHandler.post {
+                stopSession(toastMessage = null)
             }
         }
     }
@@ -63,14 +79,19 @@ class ScreenCaptureService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Handle "Tắt ngay" notification action immediately
+        if (intent?.action == ACTION_STOP_SESSION) {
+            stopSession(toastMessage = getString(R.string.msg_session_stopped_manual))
+            return START_NOT_STICKY
+        }
+
         // Mandatory on Android 14–17: call startForeground(FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
         // BEFORE invoking MediaProjectionManager.getMediaProjection().
         ensureNotificationChannel()
-        val notification = buildCaptureNotification()
         ServiceCompat.startForeground(
             this,
             NOTIFICATION_ID,
-            notification,
+            buildSessionNotification(),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
         )
 
@@ -81,40 +102,38 @@ class ScreenCaptureService : Service() {
         }
 
         if (resultCode != Activity.RESULT_OK || resultData == null) {
-            stopAndCleanup()
+            stopSession(toastMessage = null)
             return START_NOT_STICKY
         }
 
-        frameCaptured.set(false)
-        isStopping.set(false)
+        // If an old session somehow existed, tear down its resources cleanly before starting the new token
+        releaseCaptureResourcesOnly()
+        isShuttingDown.set(false)
 
-        // Wait 350ms for the system MediaProjection consent dialog animation to completely vanish
-        startCaptureRunnable?.let { mainHandler.removeCallbacks(it) }
-        val delayedStart = Runnable {
-            startCaptureRunnable = null
-            beginSingleFrameCapture(resultCode, resultData)
+        if (!initializePersistentSession(resultCode, resultData)) {
+            showFailureToast()
+            stopSession(toastMessage = null)
+            return START_NOT_STICKY
         }
-        startCaptureRunnable = delayedStart
-        mainHandler.postDelayed(delayedStart, DIALOG_DISMISS_DELAY_MS)
+
+        activeInstance = this
+        isSessionActive = true
+        resetIdleAutoStopTimer()
+
+        // Capture the first screenshot right after the consent dialog finishes fading out (350ms)
+        requestCaptureInternal()
 
         return START_NOT_STICKY
     }
 
-    private fun beginSingleFrameCapture(resultCode: Int, resultData: Intent) {
-        if (isStopping.get()) return
-
+    private fun initializePersistentSession(resultCode: Int, resultData: Intent): Boolean {
         val projectionManager = getSystemService(MediaProjectionManager::class.java)
         val projection = try {
             projectionManager?.getMediaProjection(resultCode, resultData)
         } catch (_: Throwable) {
             null
-        }
+        } ?: return false
 
-        if (projection == null) {
-            showFailureToast()
-            stopAndCleanup()
-            return
-        }
         mediaProjection = projection
 
         // Mandatory on Android 14+ BEFORE createVirtualDisplay()
@@ -127,10 +146,10 @@ class ScreenCaptureService : Service() {
         val densityDpi = resources.displayMetrics.densityDpi
 
         if (width <= 0 || height <= 0) {
-            showFailureToast()
-            stopAndCleanup()
-            return
+            return false
         }
+        captureWidth = width
+        captureHeight = height
 
         val thread = HandlerThread("SnapTranslateCapture").apply { start() }
         val bgHandler = Handler(thread.looper)
@@ -141,38 +160,34 @@ class ScreenCaptureService : Service() {
         imageReader = reader
 
         reader.setOnImageAvailableListener({ r ->
-            if (frameCaptured.get() || isStopping.get()) return@setOnImageAvailableListener
-            val image = try {
-                r.acquireLatestImage()
-            } catch (_: Throwable) {
-                null
-            } ?: return@setOnImageAvailableListener
-
-            if (!frameCaptured.compareAndSet(false, true)) {
-                try {
-                    image.close()
-                } catch (_: Exception) {
-                }
+            if (isShuttingDown.get()) {
+                safeDrainImage(r)
                 return@setOnImageAvailableListener
             }
 
-            val bitmap = try {
-                imageToBitmap(image, width, height)
-            } catch (_: Throwable) {
-                null
-            } finally {
-                try {
-                    image.close()
-                } catch (_: Exception) {
+            when {
+                pendingCapture -> {
+                    val img = safeAcquireLatest(r) ?: return@setOnImageAvailableListener
+                    pendingCapture = false
+                    clearStagedImage()
+                    cancelCaptureWaitTimeout()
+                    deliverCapturedImage(img)
                 }
-            }
-
-            mainHandler.post {
-                onFirstFrameReady(bitmap)
+                isPreparingCapture -> {
+                    // During the 350ms fade-out wait, keep only the single newest frame (freeing the
+                    // previous slot first so ImageReader(maxImages=2) never stalls at 60-120Hz).
+                    // If the screen becomes completely static right before 350ms, this frame is ready.
+                    clearStagedImage()
+                    stagedImage = safeAcquireLatest(r)
+                }
+                else -> {
+                    // Idle mode: drain immediately to prevent buffer stalls with ~0% CPU usage
+                    safeDrainImage(r)
+                }
             }
         }, bgHandler)
 
-        try {
+        return try {
             virtualDisplay = projection.createVirtualDisplay(
                 VIRTUAL_DISPLAY_NAME,
                 width,
@@ -183,21 +198,118 @@ class ScreenCaptureService : Service() {
                 null,
                 bgHandler
             )
+            true
         } catch (_: Throwable) {
-            showFailureToast()
-            stopAndCleanup()
+            false
+        }
+    }
+
+    /**
+     * Requests a single on-demand screenshot from the live MediaProjection session.
+     * Resets the idle timeout, waits 350ms for Control Center / dialog fade-out, then grabs
+     * the latest frame (or waits up to 1.5s for the next frame if none is queued).
+     */
+    fun requestCaptureInternal() {
+        if (isShuttingDown.get() || !isSessionActive) return
+
+        resetIdleAutoStopTimer()
+        cancelDelayedCapture()
+        cancelCaptureWaitTimeout()
+
+        val bgHandler = captureHandler ?: return
+        bgHandler.post {
+            pendingCapture = false
+            isPreparingCapture = true
+            clearStagedImage()
+            imageReader?.let { safeDrainImage(it) }
+        }
+
+        val captureTrigger = Runnable {
+            delayedCaptureRunnable = null
+            if (isShuttingDown.get()) return@Runnable
+            bgHandler.post {
+                grabFrameAfterDelay()
+            }
+        }
+        delayedCaptureRunnable = captureTrigger
+        mainHandler.postDelayed(captureTrigger, DISMISS_ANIMATION_DELAY_MS)
+    }
+
+    private fun grabFrameAfterDelay() {
+        if (isShuttingDown.get()) return
+        val reader = imageReader ?: return
+
+        isPreparingCapture = false
+
+        // 1. Prefer a brand-new frame directly from ImageReader if available right at 350ms
+        val freshImage = safeAcquireLatest(reader)
+        if (freshImage != null) {
+            clearStagedImage()
+            deliverCapturedImage(freshImage)
             return
         }
 
-        // Safety timeout: never leave the foreground service running if no frame arrives
+        // 2. Otherwise use the latest clean frame staged right as Control Center finished collapsing
+        val staged = stagedImage
+        if (staged != null) {
+            stagedImage = null
+            deliverCapturedImage(staged)
+            return
+        }
+
+        // 3. If no frame arrived at all during the 350ms window (static screen), arm pendingCapture
+        //    with a 1.5-second safety timeout to capture the very next rendered frame.
+        pendingCapture = true
         val timeout = Runnable {
-            if (!frameCaptured.get()) {
-                showFailureToast()
-                stopAndCleanup()
+            captureWaitTimeoutRunnable = null
+            captureHandler?.post {
+                if (pendingCapture) {
+                    pendingCapture = false
+                    mainHandler.post { showFailureToast() }
+                }
             }
         }
-        safetyTimeoutRunnable = timeout
-        mainHandler.postDelayed(timeout, CAPTURE_SAFETY_TIMEOUT_MS)
+        captureWaitTimeoutRunnable = timeout
+        mainHandler.postDelayed(timeout, PENDING_FRAME_TIMEOUT_MS)
+    }
+
+    private fun deliverCapturedImage(image: Image) {
+        val bitmap = try {
+            imageToBitmap(image, captureWidth, captureHeight)
+        } catch (_: Throwable) {
+            null
+        } finally {
+            try {
+                image.close()
+            } catch (_: Exception) {
+            }
+        }
+
+        mainHandler.post {
+            if (isShuttingDown.get()) {
+                bitmap?.recycle()
+                return@post
+            }
+            if (bitmap == null) {
+                showFailureToast()
+                return@post
+            }
+
+            // Store solely in RAM singleton (never persisted to storage/MediaStore)
+            ScreenshotHolder.set(bitmap)
+
+            // Reset auto-shutdown countdown on every successful capture
+            resetIdleAutoStopTimer()
+
+            val overlayIntent = Intent(this, TranslateOverlayActivity::class.java).apply {
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_NO_ANIMATION or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP
+                )
+            }
+            startActivity(overlayIntent)
+        }
     }
 
     private fun imageToBitmap(image: Image, width: Int, height: Int): Bitmap? {
@@ -205,7 +317,7 @@ class ScreenCaptureService : Service() {
         val buffer = plane.buffer ?: return null
         val pixelStride = plane.pixelStride
         val rowStride = plane.rowStride
-        if (pixelStride <= 0) return null
+        if (pixelStride <= 0 || width <= 0 || height <= 0) return null
 
         val rowPadding = rowStride - pixelStride * width
         val paddedWidth = width + rowPadding / pixelStride
@@ -222,88 +334,55 @@ class ScreenCaptureService : Service() {
         }
     }
 
-    private fun onFirstFrameReady(bitmap: Bitmap?) {
-        // Release MediaProjection & VirtualDisplay immediately after capturing the 1st frame
-        releaseCaptureResources()
+    private fun resetIdleAutoStopTimer() {
+        idleAutoStopRunnable?.let { mainHandler.removeCallbacks(it) }
+        val minutes = TranslatePrefs.getCaptureTimeoutMinutes(this)
+        val delayMs = minutes * 60_000L
 
-        if (bitmap == null) {
-            showFailureToast()
-            stopServiceNow()
-            return
-        }
-
-        // Store solely in RAM singleton (never persisted to storage/MediaStore)
-        ScreenshotHolder.set(bitmap)
-
-        // Launch TranslateOverlayActivity immediately while service is still in foreground (BAL-safe)
-        val overlayIntent = Intent(this, TranslateOverlayActivity::class.java).apply {
-            addFlags(
-                Intent.FLAG_ACTIVITY_NEW_TASK or
-                    Intent.FLAG_ACTIVITY_NO_ANIMATION or
-                    Intent.FLAG_ACTIVITY_CLEAR_TOP
+        val runnable = Runnable {
+            idleAutoStopRunnable = null
+            stopSession(
+                toastMessage = getString(R.string.msg_session_auto_stopped_fmt, minutes)
             )
         }
-        startActivity(overlayIntent)
-
-        // Remove notification and destroy service immediately (zero background battery usage)
-        stopServiceNow()
+        idleAutoStopRunnable = runnable
+        mainHandler.postDelayed(runnable, delayMs)
     }
 
-    private fun stopAndCleanup() {
-        releaseCaptureResources()
-        stopServiceNow()
+    private fun refreshNotificationForNewTimeout() {
+        if (isShuttingDown.get() || !isSessionActive) return
+        resetIdleAutoStopTimer()
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+        try {
+            manager.notify(NOTIFICATION_ID, buildSessionNotification())
+        } catch (_: Exception) {
+        }
     }
 
-    private fun releaseCaptureResources() {
-        isStopping.set(true)
-        startCaptureRunnable?.let { mainHandler.removeCallbacks(it) }
-        startCaptureRunnable = null
-        safetyTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
-        safetyTimeoutRunnable = null
+    /**
+     * Fully releases MediaProjection, VirtualDisplay, ImageReader, clears RAM bitmap,
+     * removes the foreground notification, and stops the service.
+     */
+    fun stopSession(toastMessage: String?) {
+        if (!isShuttingDown.compareAndSet(false, true)) return
 
-        imageReader?.let { reader ->
-            try {
-                reader.setOnImageAvailableListener(null, null)
-            } catch (_: Exception) {
-            }
-            try {
-                reader.close()
-            } catch (_: Exception) {
-            }
+        isSessionActive = false
+        if (activeInstance === this) {
+            activeInstance = null
         }
-        imageReader = null
 
-        virtualDisplay?.let { display ->
-            try {
-                display.release()
-            } catch (_: Exception) {
-            }
+        idleAutoStopRunnable?.let { mainHandler.removeCallbacks(it) }
+        idleAutoStopRunnable = null
+        cancelDelayedCapture()
+        cancelCaptureWaitTimeout()
+
+        releaseCaptureResourcesOnly()
+        ScreenshotHolder.clear()
+
+        if (!toastMessage.isNullOrBlank()) {
+            Toast.makeText(applicationContext, toastMessage, Toast.LENGTH_SHORT).show()
         }
-        virtualDisplay = null
 
-        mediaProjection?.let { projection ->
-            try {
-                projection.unregisterCallback(projectionCallback)
-            } catch (_: Exception) {
-            }
-            try {
-                projection.stop()
-            } catch (_: Exception) {
-            }
-        }
-        mediaProjection = null
-
-        captureThread?.let { thread ->
-            try {
-                thread.quitSafely()
-            } catch (_: Exception) {
-            }
-        }
-        captureThread = null
-        captureHandler = null
-    }
-
-    private fun stopServiceNow() {
         try {
             stopForeground(STOP_FOREGROUND_REMOVE)
         } catch (_: Exception) {
@@ -311,15 +390,111 @@ class ScreenCaptureService : Service() {
         stopSelf()
     }
 
+    private fun releaseCaptureResourcesOnly() {
+        val bgHandler = captureHandler
+        val readerToClose = imageReader
+        val displayToRelease = virtualDisplay
+        val projectionToStop = mediaProjection
+        val threadToQuit = captureThread
+
+        imageReader = null
+        virtualDisplay = null
+        mediaProjection = null
+        captureThread = null
+        captureHandler = null
+
+        val cleanupMedia = {
+            isPreparingCapture = false
+            pendingCapture = false
+            clearStagedImage()
+            readerToClose?.let { r ->
+                try {
+                    r.setOnImageAvailableListener(null, null)
+                } catch (_: Exception) {
+                }
+                try {
+                    r.close()
+                } catch (_: Exception) {
+                }
+            }
+            displayToRelease?.let { d ->
+                try {
+                    d.release()
+                } catch (_: Exception) {
+                }
+            }
+            projectionToStop?.let { p ->
+                try {
+                    p.unregisterCallback(projectionCallback)
+                } catch (_: Exception) {
+                }
+                try {
+                    p.stop()
+                } catch (_: Exception) {
+                }
+            }
+            threadToQuit?.let { t ->
+                try {
+                    t.quitSafely()
+                } catch (_: Exception) {
+                }
+            }
+        }
+
+        if (bgHandler != null && threadToQuit != null && threadToQuit.isAlive) {
+            bgHandler.post { cleanupMedia() }
+        } else {
+            cleanupMedia()
+        }
+    }
+
+    private fun clearStagedImage() {
+        try {
+            stagedImage?.close()
+        } catch (_: Exception) {
+        }
+        stagedImage = null
+    }
+
+    private fun safeAcquireLatest(reader: ImageReader): Image? = try {
+        reader.acquireLatestImage()
+    } catch (_: Throwable) {
+        null
+    }
+
+    private fun safeDrainImage(reader: ImageReader) {
+        try {
+            reader.acquireLatestImage()?.close()
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun cancelDelayedCapture() {
+        delayedCaptureRunnable?.let { mainHandler.removeCallbacks(it) }
+        delayedCaptureRunnable = null
+    }
+
+    private fun cancelCaptureWaitTimeout() {
+        captureWaitTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
+        captureWaitTimeoutRunnable = null
+    }
+
     override fun onDestroy() {
-        releaseCaptureResources()
+        isSessionActive = false
+        if (activeInstance === this) {
+            activeInstance = null
+        }
+        idleAutoStopRunnable?.let { mainHandler.removeCallbacks(it) }
+        idleAutoStopRunnable = null
+        cancelDelayedCapture()
+        cancelCaptureWaitTimeout()
+        releaseCaptureResourcesOnly()
         super.onDestroy()
     }
 
     private fun ensureNotificationChannel() {
         val manager = getSystemService(NotificationManager::class.java) ?: return
-        val existing = manager.getNotificationChannel(CHANNEL_ID)
-        if (existing != null) return
+        if (manager.getNotificationChannel(CHANNEL_ID) != null) return
 
         val channel = NotificationChannel(
             CHANNEL_ID,
@@ -335,15 +510,31 @@ class ScreenCaptureService : Service() {
         manager.createNotificationChannel(channel)
     }
 
-    private fun buildCaptureNotification(): Notification {
+    private fun buildSessionNotification(): Notification {
+        val minutes = TranslatePrefs.getCaptureTimeoutMinutes(this)
+        val stopIntent = Intent(this, ScreenCaptureService::class.java).apply {
+            action = ACTION_STOP_SESSION
+        }
+        val stopPendingIntent = PendingIntent.getService(
+            this,
+            REQUEST_CODE_STOP_ACTION,
+            stopIntent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_tile_translate)
-            .setContentTitle(getString(R.string.app_name))
-            .setContentText(getString(R.string.capture_notif_text))
+            .setContentTitle(getString(R.string.capture_notif_title))
+            .setContentText(getString(R.string.capture_notif_text_fmt, minutes))
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setOngoing(true)
             .setSilent(true)
+            .addAction(
+                0,
+                getString(R.string.action_stop_session_now),
+                stopPendingIntent
+            )
             .build()
     }
 
@@ -354,12 +545,40 @@ class ScreenCaptureService : Service() {
     companion object {
         private const val CHANNEL_ID = "snap_translate_capture"
         private const val NOTIFICATION_ID = 4001
+        private const val REQUEST_CODE_STOP_ACTION = 4002
         private const val VIRTUAL_DISPLAY_NAME = "SnapTranslateCapture"
-        private const val DIALOG_DISMISS_DELAY_MS = 350L
-        private const val CAPTURE_SAFETY_TIMEOUT_MS = 4000L
+        private const val DISMISS_ANIMATION_DELAY_MS = 350L
+        private const val PENDING_FRAME_TIMEOUT_MS = 1500L
 
         private const val EXTRA_RESULT_CODE = "extra_result_code"
         private const val EXTRA_RESULT_DATA = "extra_result_data"
+        const val ACTION_STOP_SESSION = "com.kien.snaptranslate.action.STOP_CAPTURE_SESSION"
+
+        @Volatile
+        var isSessionActive: Boolean = false
+            private set
+
+        @Volatile
+        private var activeInstance: ScreenCaptureService? = null
+
+        /**
+         * Triggers an instant 1-tap capture if a MediaProjection session is currently active.
+         * Returns true if dispatched, false if consent needs to be requested via CaptureRequestActivity.
+         */
+        fun requestCapture(): Boolean {
+            val service = activeInstance ?: return false
+            if (!isSessionActive) return false
+            service.requestCaptureInternal()
+            return true
+        }
+
+        /**
+         * Updates the active session's notification and idle countdown immediately when the user
+         * changes the auto-shutdown timeout in MainActivity.
+         */
+        fun onTimeoutPreferenceChanged() {
+            activeInstance?.refreshNotificationForNewTimeout()
+        }
 
         fun createStartIntent(
             context: Context,

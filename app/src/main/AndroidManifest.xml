@@ -5,7 +5,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
-    <!-- Quyền ForegroundService chuẩn Android 14–17 cho MediaProjection chụp 1 khung hình -->
+    <!-- Quyền ForegroundService chuẩn Android 14–17 cho MediaProjection -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -29,7 +29,17 @@
             </intent-filter>
         </activity>
 
-        <!-- Activity trong suốt xin quyền chụp màn hình MediaProjection -->
+        <!-- Activity trong suốt thu gọn Control Center để chụp 1 chạm khi phiên đang sống -->
+        <activity
+            android:name=".TrampolineActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:finishOnTaskLaunch="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.SnapTranslate.Translucent" />
+
+        <!-- Activity trong suốt xin quyền chụp màn hình MediaProjection ở lần đầu -->
         <activity
             android:name=".CaptureRequestActivity"
             android:excludeFromRecents="true"
@@ -62,7 +72,7 @@
                 android:value="false" />
         </service>
 
-        <!-- ForegroundService chụp đúng 1 khung hình vào RAM rồi tự hủy ngay -->
+        <!-- ForegroundService giữ sống phiên MediaProjection (chụp 1 chạm, tự tắt sau 5 phút) -->
         <service
             android:name=".service.ScreenCaptureService"
             android:exported="false"

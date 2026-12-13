@@ -22,11 +22,12 @@ import com.kien.snaptranslate.ml.GeminiTranslatorClient
 import com.kien.snaptranslate.ml.ModelManagerHelper
 import com.kien.snaptranslate.ml.OfflineModelStatus
 import com.kien.snaptranslate.ml.PriceConverter
+import com.kien.snaptranslate.service.ScreenCaptureService
 import com.kien.snaptranslate.service.TranslateTileService
 import kotlinx.coroutines.launch
 
 /**
- * Minimalist Vietnamese setup screen for MediaProjection screen capture,
+ * Minimalist Vietnamese setup screen for MediaProjection 1-tap screen capture,
  * Hybrid Gemini AI mode & Test Key, CNY-to-VND price conversion,
  * offline fallback language packs, default language, and Control Center guide.
  */
@@ -74,6 +75,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun loadSavedSettings() {
+        // MediaProjection session auto-shutdown timeout (2m / 5m / 10m)
+        val savedTimeout = TranslatePrefs.getCaptureTimeoutMinutes(this)
+        val timeoutBtnId = when (savedTimeout) {
+            2 -> R.id.btnCaptureTimeout2Min
+            10 -> R.id.btnCaptureTimeout10Min
+            else -> R.id.btnCaptureTimeout5Min
+        }
+        binding.toggleCaptureTimeout.check(timeoutBtnId)
+        updateCaptureDescription(savedTimeout)
+
         // Hybrid Gemini AI preferences
         val geminiEnabled = TranslatePrefs.isGeminiEnabled(this)
         val savedKey = TranslatePrefs.getGeminiApiKey(this)
@@ -101,6 +112,19 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupListeners() {
+        // MediaProjection session timeout selector (2m / 5m / 10m)
+        binding.toggleCaptureTimeout.addOnButtonCheckedListener { _, checkedId, isChecked ->
+            if (!isChecked) return@addOnButtonCheckedListener
+            val minutes = when (checkedId) {
+                R.id.btnCaptureTimeout2Min -> 2
+                R.id.btnCaptureTimeout10Min -> 10
+                else -> 5
+            }
+            TranslatePrefs.setCaptureTimeoutMinutes(this, minutes)
+            updateCaptureDescription(minutes)
+            ScreenCaptureService.onTimeoutPreferenceChanged()
+        }
+
         // Toggle Hybrid Gemini AI mode
         binding.switchGeminiAi.setOnCheckedChangeListener { _, isChecked ->
             TranslatePrefs.setGeminiEnabled(this, isChecked)
@@ -156,6 +180,10 @@ class MainActivity : AppCompatActivity() {
             TranslatePrefs.setDefaultTargetLanguage(this, selectedLang)
             requestTileRefresh()
         }
+    }
+
+    private fun updateCaptureDescription(minutes: Int) {
+        binding.tvCaptureDesc.text = getString(R.string.section_capture_desc_fmt, minutes)
     }
 
     private fun runApiKeyConnectionTest() {

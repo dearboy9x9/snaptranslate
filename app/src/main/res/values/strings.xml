@@ -7,17 +7,25 @@
     <string name="tile_subtitle_vi">Trung → Việt</string>
     <string name="tile_subtitle_en">Trung → Anh</string>
 
-    <!-- ForegroundService notification for single-frame MediaProjection capture -->
-    <string name="capture_channel_name">Chụp màn hình dịch</string>
-    <string name="capture_channel_desc">Thông báo ngắn trong lúc chụp 1 khung hình vào RAM</string>
-    <string name="capture_notif_text">Đang chụp màn hình vào RAM để dịch…</string>
+    <!-- ForegroundService notification for persistent MediaProjection session -->
+    <string name="capture_channel_name">Phiên dịch màn hình 1 chạm</string>
+    <string name="capture_channel_desc">Giữ phiên chụp MediaProjection sẵn sàng và tự tắt khi không dùng</string>
+    <string name="capture_notif_title">Dịch Nhanh đang sẵn sàng (1 chạm)</string>
+    <string name="capture_notif_text_fmt">Tự tắt sau %1$d phút không dùng</string>
+    <string name="action_stop_session_now">Tắt ngay</string>
+    <string name="msg_session_auto_stopped_fmt">Dịch Nhanh đã tự tắt sau %1$d phút không dùng</string>
+    <string name="msg_session_stopped_manual">Đã tắt phiên chụp Dịch Nhanh</string>
 
     <!-- MainActivity: Section 1 - MediaProjection -->
     <string name="section_capture_title">1. Cơ chế chụp màn hình (MediaProjection)</string>
     <string name="status_capture_ready">Sẵn sàng · Không cần Trợ năng</string>
-    <string name="section_capture_desc">Chụp trực tiếp vào RAM, tự ngắt ngay sau 1 khung hình. An toàn 100% với App Ngân hàng, không tốn pin nền.</string>
+    <string name="section_capture_desc_fmt">Chỉ cần bấm Đồng ý 1 lần đầu, các lần sau dịch ngay 1 chạm. Tự tắt sau %1$d phút không dùng. An toàn 100%% với App Ngân hàng.</string>
+    <string name="label_capture_timeout">Thời gian tự tắt phiên chụp khi không dùng:</string>
+    <string name="capture_timeout_2_min">2 phút</string>
+    <string name="capture_timeout_5_min">5 phút</string>
+    <string name="capture_timeout_10_min">10 phút</string>
     <string name="capture_guide_1">1. Kéo Control Center xuống → Bấm nút Dịch Nhanh.</string>
-    <string name="capture_guide_2">2. Chọn Bắt đầu để chụp &amp; dịch ngay lập tức.</string>
+    <string name="capture_guide_2">2. Chọn Bắt đầu ở lần đầu; các lần sau dịch ngay 1 chạm.</string>
 
     <!-- MainActivity: Section 2 - Hybrid Gemini AI -->
     <string name="section_ai_title">2. Chế độ dịch AI (Gemini)</string>

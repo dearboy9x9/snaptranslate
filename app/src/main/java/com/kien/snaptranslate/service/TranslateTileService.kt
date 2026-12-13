@@ -8,12 +8,16 @@ import android.service.quicksettings.TileService
 import com.google.mlkit.nl.translate.TranslateLanguage
 import com.kien.snaptranslate.CaptureRequestActivity
 import com.kien.snaptranslate.R
+import com.kien.snaptranslate.TrampolineActivity
 import com.kien.snaptranslate.data.TranslatePrefs
 
 /**
  * Quick Settings Tile placed in Control Center.
- * Always displays Tile.STATE_ACTIVE and uses startActivityAndCollapse(PendingIntent) (API 34+)
- * to collapse Control Center and launch CaptureRequestActivity directly.
+ * - Always displays Tile.STATE_ACTIVE.
+ * - If ScreenCaptureService.isSessionActive == true: collapses Control Center via transparent
+ *   TrampolineActivity and triggers instant 1-tap capture with NO permission prompt.
+ * - If ScreenCaptureService.isSessionActive == false: opens CaptureRequestActivity to request
+ *   MediaProjection consent once and immediately capture the first frame.
  */
 class TranslateTileService : TileService() {
 
@@ -25,14 +29,25 @@ class TranslateTileService : TileService() {
     override fun onClick() {
         super.onClick()
         if (isLocked) {
-            unlockAndRun { launchCaptureRequest() }
+            unlockAndRun { handleTileClick() }
         } else {
-            launchCaptureRequest()
+            handleTileClick()
         }
     }
 
-    private fun launchCaptureRequest() {
-        val intent = Intent(this, CaptureRequestActivity::class.java).apply {
+    private fun handleTileClick() {
+        val targetActivity = if (ScreenCaptureService.isSessionActive) {
+            TrampolineActivity::class.java
+        } else {
+            CaptureRequestActivity::class.java
+        }
+        val requestCode = if (ScreenCaptureService.isSessionActive) {
+            REQUEST_CODE_INSTANT_CAPTURE
+        } else {
+            REQUEST_CODE_CONSENT_CAPTURE
+        }
+
+        val intent = Intent(this, targetActivity).apply {
             addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or
                     Intent.FLAG_ACTIVITY_CLEAR_TOP or
@@ -43,7 +58,7 @@ class TranslateTileService : TileService() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             val pendingIntent = PendingIntent.getActivity(
                 this,
-                REQUEST_CODE_CAPTURE,
+                requestCode,
                 intent,
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
             )
@@ -68,6 +83,7 @@ class TranslateTileService : TileService() {
     }
 
     companion object {
-        private const val REQUEST_CODE_CAPTURE = 1001
+        private const val REQUEST_CODE_CONSENT_CAPTURE = 1001
+        private const val REQUEST_CODE_INSTANT_CAPTURE = 1002
     }
 }

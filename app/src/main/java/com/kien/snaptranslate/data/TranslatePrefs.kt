@@ -12,8 +12,10 @@ object TranslatePrefs {
     private const val KEY_PRICE_CONVERSION_ENABLED = "price_conversion_enabled"
     private const val KEY_CNY_TO_VND_RATE = "cny_to_vnd_rate"
     private const val KEY_LAST_AI_ERROR = "last_ai_error"
+    private const val KEY_CAPTURE_TIMEOUT_MINUTES = "capture_timeout_minutes"
 
     const val DEFAULT_CNY_TO_VND_RATE = 4000
+    const val DEFAULT_CAPTURE_TIMEOUT_MINUTES = 5
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -82,6 +84,24 @@ object TranslatePrefs {
         val validRate = if (rate > 0) rate else DEFAULT_CNY_TO_VND_RATE
         prefs(context).edit()
             .putInt(KEY_CNY_TO_VND_RATE, validRate)
+            .apply()
+    }
+
+    /**
+     * Idle auto-shutdown timeout for the persistent MediaProjection session: 2, 5 (default), or 10 minutes.
+     */
+    fun getCaptureTimeoutMinutes(context: Context): Int {
+        val saved = prefs(context).getInt(
+            KEY_CAPTURE_TIMEOUT_MINUTES,
+            DEFAULT_CAPTURE_TIMEOUT_MINUTES
+        )
+        return if (saved in setOf(2, 5, 10)) saved else DEFAULT_CAPTURE_TIMEOUT_MINUTES
+    }
+
+    fun setCaptureTimeoutMinutes(context: Context, minutes: Int) {
+        val valid = if (minutes in setOf(2, 5, 10)) minutes else DEFAULT_CAPTURE_TIMEOUT_MINUTES
+        prefs(context).edit()
+            .putInt(KEY_CAPTURE_TIMEOUT_MINUTES, valid)
             .apply()
     }
 
